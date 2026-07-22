@@ -438,6 +438,7 @@ body {
   min-height: 0;
   padding: 14px;
   position: relative;
+  overflow: hidden;
 }
 
 .textarea {
