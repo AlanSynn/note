@@ -205,6 +205,9 @@ git rebase origin/main
 - **Moving files**
   - Drag a file from the tree and drop it on a folder to move it there (a confirmation dialog is shown).
   - You can also drop on empty tree space to move into the selected folder (or the vault root if none is selected).
+- **Layout**
+  - The app fills the viewport: a fixed sidebar (file tree) plus a main pane with a fixed top bar, a scrolling editor/preview, and a status bar pinned to the bottom.
+  - Long files scroll inside the editor; the status bar never leaves the viewport. Below 900px width the layout reflows to a stacked sidebar + main pane (the status bar stays pinned).
 
 ## Markdown preview support (basic)
 
