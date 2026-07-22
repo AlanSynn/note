@@ -688,6 +688,26 @@ body {
   color: var(--text);
 }
 
+/* Footer "Clear data" button — looks like a meta label, turns red on hover to
+   signal that it is a destructive, browser-wide wipe. */
+.meta-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  border: 1px solid transparent;
+  padding: 2px 4px;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.meta-btn:hover {
+  color: var(--danger, #d33);
+  border-color: var(--danger, #d33);
+}
+
 .accent-heart {
   color: var(--accent);
 }

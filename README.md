@@ -4,16 +4,16 @@
 
 # Browsidian
 
-Browsidian is a local web app to browse and edit an Obsidian vault directly in your browser.
+Brosidian is a browser app to browse and edit an Obsidian vault directly in your browser — no install, no backend, no build step. The whole app in `public/` is static and can be hosted anywhere (including **GitHub Pages**); a small optional Node.js server is kept in the repo for local full-vault access.
 
 ![Screenshot](img/screenshot.png)
 
 It supports four working modes:
 
-- **Server mode**: a local Node.js server reads/writes files on disk in a configured vault folder.
-- **Browser mode**: the browser accesses a folder you pick (File System Access API) and edits it directly (no vault configured on the server).
-- **Demo mode**: a small in-browser “vault” stored in `localStorage` (useful for agents or browsers without folder picker support).
-- **Dropbox mode**: connect to Dropbox and work on a remote vault (all file operations happen in the cloud).
+- **Browser mode**: the browser accesses a folder you pick (File System Access API) and edits it directly. This is the real vault editor and works on any static host (Chrome / Edge / Brave).
+- **Scratchpad mode**: quick notes saved **in this browser only** (`localStorage`). Useful on a shared/conference machine where your vault isn't mounted — jot a note, then **export** it or **copy it into your vault folder** later. (This replaces the old "Demo" mode.)
+- **Server mode** (optional, local): a Node.js server reads/writes files on disk in a configured vault folder. Needs the bundled `server.js`; not available on a static host.
+- **Dropbox mode** (optional, local): connect to Dropbox and work on a remote vault. Needs server-side OAuth endpoints; hidden on static deployments.
 
 ## Features
 
@@ -30,27 +30,53 @@ It supports four working modes:
 - Drag & drop a file onto a folder to move it
 - Click a folder to select it (used as default destination for new files/folders)
 - Dark / Light mode toggle (persisted in `localStorage`)
+- **Scratchpad**: in-browser notes with **Export notes** (download every note as `.md`) and **Copy to folder…** (write notes into a vault folder you pick); **Clear data** wipes all browser-side data for shared machines
 - Subtle, consistent UI styling (dark + light)
 - Flat, subtle SVG icon set (no external dependencies)
 - App logo + favicon
-- Footer shows app version (from `/api/config` when available)
+- Footer shows app version (from `/api/config` when a server backend is present, otherwise read from `package.json`)
 
 ## Requirements
 
 - Node.js 18+ (recommended)
 - For **Browser mode**: Chrome / Edge / Brave (File System Access API)
 
-## Production
+## Tests
 
-Use the hosted app (Browser + Demo modes):
+Zero-dependency security tests for the Markdown renderer and link sanitiser:
 
-- https://browsidian.app.lamouche.fr/
+```bash
+npm test
+```
 
-Notes:
+Covers the `safeHref` allowlist (scheme + control-char bypass attempts), HTML escaping,
+and that raw `<script>`/`javascript:`/`data:` payloads in Markdown are neutralised.
 
-- The hosted app cannot access your filesystem in Server mode. Use Browser mode (folder picker) or Demo mode.
-- The hosted app exposes `/api/config` (for the version), but not the vault file APIs.
-- Dropbox mode requires server-side OAuth endpoints and `DROPBOX_APP_KEY`/`DROPBOX_APP_SECRET` env vars.
+## Deployment (GitHub Pages)
+
+The app ships as a static site in `public/`. On every push to `main`, the
+`.github/workflows/deploy-pages.yml` workflow publishes `public/` to GitHub Pages.
+The version shown in the footer is stamped into `public/index.html` (`__APP_VERSION__`)
+from `package.json` at deploy time.
+
+One-time setup (repo **Settings → Pages → Source = "GitHub Actions"**), then the app
+lives at `https://<account>.github.io/<repo>/`.
+
+Because it is a subpath, all asset paths in `public/index.html` are **relative**
+(`./app.js`, `styles.css`, `img/...`), so it also works at an apex domain.
+
+On the static deployment:
+
+- **Browser mode** and **Scratchpad mode** are fully available.
+- **Server mode** is not (no backend on a static host) — the `/api/*` calls degrade
+  gracefully (caught and ignored).
+- **Dropbox mode** is hidden (append `?dropbox` to the URL to reveal it) and its API
+  calls are blocked by the page's Content-Security-Policy, so it is inert on static.
+- A strict CSP is set via a `<meta>` tag (`script-src 'self'`, `connect-src 'self'`, …)
+  since GitHub Pages cannot set HTTP headers.
+
+A separate hosted instance (Browser + Scratchpad) is also available at
+<https://browsidian.app.lamouche.fr/>.
 
 ## Getting started
 
@@ -80,10 +106,23 @@ npm start
 
 Open the app, then click **Choose local vault** and select your vault folder.
 
-### Demo mode
+### Scratchpad mode (in-browser notes)
 
-If your browser (or an automation agent) cannot use the folder picker, click **Try demo vault** in the “Open a vault” dialog.
-The demo opens `Welcome.md` by default.
+If your browser (or an automation agent) cannot use the folder picker, or you are on a
+shared machine, click **Open Scratchpad** in the “Open a vault” dialog. The Scratchpad
+opens `Scratchpad.md` by default and stores notes **in this browser only** — they do
+**not** sync across devices or via your browser account.
+
+Move notes out of the Scratchpad with the toolbar buttons (visible only in Scratchpad mode):
+
+- **Export notes** — downloads every Scratchpad note as a separate `.md` file.
+- **Copy to folder…** — writes every note into a vault folder you pick (File System Access
+  API; skips files that already exist). Use this to drop scratch notes straight into your
+  real vault.
+
+On a shared/conference machine, click **Clear data** in the footer before you walk away —
+it wipes the Scratchpad, any saved vault-folder link, the theme, tokens and session data,
+then reloads.
 
 ### Dropbox mode
 
@@ -191,9 +230,18 @@ Notes:
 ## Security model
 
 - In **Server mode**, file operations are restricted to the configured vault root (prevents `..` path traversal).
-- In both modes, some directories are hidden from the tree: `.obsidian`, `.git`, `node_modules`, `.trash`, `.DS_Store`.
-- In **Demo mode**, files are stored in your browser `localStorage` (no disk access).
-- This app is meant to run locally on your laptop. Do not expose it publicly.
+- In every mode, some directories are hidden from the tree: `.obsidian`, `.git`, `node_modules`, `.trash`, `.DS_Store`.
+- In **Scratchpad mode**, notes are stored in your browser `localStorage` under the `scratchpadV1` key (no disk access until you export/copy them out).
+- **Markdown preview is XSS-safe:** links/images are sanitised through an allowlist
+  (`http`, `https`, `mailto`, `tel`, `#` fragments) that strips control characters first,
+  so payloads like `[x](java<TAB>script:alert(1))` and `data:` images are neutralised
+  (covered by `npm test`). All HTML-significant characters are escaped before rendering.
+- A strict **Content-Security-Policy** (`script-src 'self'`, `style-src 'self'`,
+  `connect-src 'self'`, `object-src 'none'`, …) is delivered via a `<meta>` tag, so even a
+  future renderer regression cannot execute injected scripts on a static host.
+- **Scratchpad notes are per-browser, per-origin** (`localStorage`/`IndexedDB`): they do
+  **not** sync across machines via your browser account. Treat the Scratchpad as temporary;
+  use **Clear data** (footer) on shared machines.
 
 ## Troubleshooting
 

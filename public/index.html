@@ -3,11 +3,15 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; connect-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none';"
+    />
     <meta name="app-version" content="__APP_VERSION__" />
     <title>Browsidian</title>
-    <link rel="icon" type="image/png" href="/img/browsidian.png" />
-    <link rel="apple-touch-icon" href="/img/browsidian.png" />
-    <link rel="stylesheet" href="/styles.css" />
+    <link rel="icon" type="image/png" href="img/browsidian.png" />
+    <link rel="apple-touch-icon" href="img/browsidian.png" />
+    <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
     <!-- Icon library (inline SVG symbols, no external dependencies) -->
@@ -100,7 +104,7 @@
         <div class="sidebar-top">
           <div class="brand">
             <div class="brand-title">
-              <img class="brand-logo" src="/img/browsidian.png" alt="" aria-hidden="true" />
+              <img class="brand-logo" src="img/browsidian.png" alt="" aria-hidden="true" />
               <span>Browsidian</span>
             </div>
             <div class="brand-subtitle vault-header">
@@ -127,6 +131,8 @@
               <svg class="icon-svg" aria-hidden="true"><use href="#i-folder"></use></svg>
               <span>New folder</span>
             </button>
+            <button id="scratchExportBtn" class="btn btn-secondary" hidden title="Download every Scratchpad note as a .md file">Export notes</button>
+            <button id="scratchCopyBtn" class="btn btn-secondary" hidden title="Copy Scratchpad notes into a vault folder you pick">Copy to folder…</button>
           </div>
         </div>
         <div id="tree" class="tree" role="tree" aria-label="Files"></div>
@@ -162,6 +168,8 @@
           <div id="status" class="status">Ready.</div>
           <div class="status-right">
             <div class="meta">
+              <button id="clearDataBtn" class="meta-btn" type="button" title="Wipe all notes, links and tokens stored in this browser (use on shared machines)">Clear data</button>
+              <span class="meta-sep">•</span>
               <span id="appVersion" class="meta-item" title="Version">v—</span>
               <span class="meta-sep">•</span>
               <a class="meta-item" href="https://lamouche.fr" target="_blank" rel="noreferrer noopener"
@@ -216,12 +224,13 @@
         <div class="dialog-title">Open a vault</div>
         <div class="dialog-body">
           <div class="dialog-help">
-            No vault is open. You can choose a local folder (recommended), or start the server with
-            <code>OBSIDIAN_VAULT</code>/<code>--vault</code>.
+            No vault is open. Choose a local vault folder (recommended), or open the
+            <strong>Scratchpad</strong> for quick notes that live only in this browser and can be
+            exported or copied into your vault later.
           </div>
         </div>
         <div class="dialog-actions">
-          <button id="vaultDemoBtn" type="button" class="btn btn-secondary">Try demo vault</button>
+          <button id="vaultDemoBtn" type="button" class="btn btn-secondary">Open Scratchpad</button>
           <button id="vaultDropboxBtn" type="button" class="btn btn-secondary" hidden>Connect Dropbox</button>
           <button id="vaultChooseBtn" type="button" class="btn btn-primary">Choose local vault</button>
         </div>
@@ -252,6 +261,6 @@
       <button id="contextDeleteFile" class="context-item" type="button">Delete file</button>
     </div>
 
-    <script src="/app.js" type="module"></script>
+    <script src="./app.js" type="module"></script>
   </body>
 </html>

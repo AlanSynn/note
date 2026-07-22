@@ -1,3 +1,5 @@
+import { renderMarkdownBasic } from "./markdown.mjs";
+
 const treeEl = document.getElementById("tree");
 const searchEl = document.getElementById("search");
 const editorEl = document.getElementById("editor");
@@ -27,6 +29,10 @@ const vaultDialog = document.getElementById("vaultDialog");
 const vaultChooseBtn = document.getElementById("vaultChooseBtn");
 const vaultDemoBtn = document.getElementById("vaultDemoBtn");
 const vaultDropboxBtn = document.getElementById("vaultDropboxBtn");
+const scratchExportBtn = document.getElementById("scratchExportBtn");
+const scratchCopyBtn = document.getElementById("scratchCopyBtn");
+const clearDataBtn = document.getElementById("clearDataBtn");
+
 
 const dropboxPathDialog = document.getElementById("dropboxPathDialog");
 const dropboxPathBreadcrumb = document.getElementById("dropboxPathBreadcrumb");
@@ -214,51 +220,23 @@ async function dropboxUploadText(dropboxPath, content) {
   return data;
 }
 
-const demoVaultStore = (() => {
-  const KEY = "demoVaultV1";
+const scratchpadStore = (() => {
+  const KEY = "scratchpadV1";
+  const LEGACY_KEY = "demoVaultV1";
   const SEP = "/";
-  const WELCOME_PATH = "Welcome.md";
-  const WELCOME_UPGRADE_MARKER = "# Browsidian — Demo Vault";
+  const INTRO_PATH = "Scratchpad.md";
 
-  function defaultWelcomeMd() {
-    return `# Browsidian — Demo Vault
+  function introMd() {
+    return `# Scratchpad
 
-Welcome! This is a **safe, in-browser demo vault** that lets you try the UI without connecting a real folder.
+Quick notes saved **in this browser only** (they do not sync across devices).
 
-## Why you might like this
+Use this on a shared machine, then move your notes into your real vault:
 
-- **Fast**: browse, search, create, and edit notes in seconds
-- **Familiar**: Obsidian-style wikilinks like \`[[My note]]\`
-- **Comfortable**: Markdown editor + preview + auto-save
-- **Private**: in Demo mode, everything stays in your browser (stored in \`localStorage\`)
+- **Export notes** downloads every note as a .md file, or
+- **Copy to folder...** writes them straight into a vault folder you pick.
 
-## Quick start (2 minutes)
-
-1. Click **New file**
-2. Type \`My first note\` (we’ll create \`My first note.md\`)
-3. Write some Markdown, then click outside the editor to preview
-4. Create a link: \`[[My first note]]\` or \`[[Another note]]\` and click it in preview
-
-## Tips & shortcuts
-
-- **Enter** confirms the create dialog (file/folder)
-- **Ctrl+S / Cmd+S** saves immediately
-- Auto-save triggers after ~1.2s of inactivity
-- Click a **folder name** to select it (new files/folders will default there)
-- Drag & drop a file onto a folder to move it
-
-## Demo mode vs real vault
-
-Demo mode is great for testing and automation, but it’s not meant for your real notes.
-
-To work with your actual vault:
-
-- Use **Choose local vault** (Chrome / Edge / Brave), or
-- Run the local server with \`OBSIDIAN_VAULT=/path/to/vault npm start\`
-
----
-
-Have fun exploring Browsidian.`;
+These notes live in localStorage; click **Clear data** (footer) to wipe everything before you walk away.`;
   }
 
   function normalize(rel) {
@@ -308,20 +286,29 @@ Have fun exploring Browsidian.`;
   function ensureSeed() {
     const existing = load();
     if (existing) {
-      const files = existing.files || {};
-      const currentWelcome = typeof files[WELCOME_PATH] === "string" ? files[WELCOME_PATH] : "";
-      const isOldWelcome =
-        currentWelcome && !currentWelcome.startsWith(WELCOME_UPGRADE_MARKER) && currentWelcome.startsWith("# Welcome");
-      if (!currentWelcome || isOldWelcome) {
-        existing.files[WELCOME_PATH] = defaultWelcomeMd();
-        save(existing);
-      }
       if (!existing.dirs || typeof existing.dirs !== "object") existing.dirs = { "": true };
       if (!existing.dirs[""]) existing.dirs[""] = true;
       return existing;
     }
-
-    const seeded = { files: { [WELCOME_PATH]: defaultWelcomeMd() }, dirs: { "": true } };
+    // First run on this key: migrate any legacy demo vault, else seed the intro note.
+    let migrated = null;
+    try {
+      const raw = localStorage.getItem(LEGACY_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.files && parsed.dirs) migrated = parsed;
+      }
+    } catch {}
+    if (migrated) {
+      try {
+        localStorage.removeItem(LEGACY_KEY);
+      } catch {}
+      if (!migrated.dirs || typeof migrated.dirs !== "object") migrated.dirs = { "": true };
+      if (!migrated.dirs[""]) migrated.dirs[""] = true;
+      save(migrated);
+      return migrated;
+    }
+    const seeded = { files: { [INTRO_PATH]: introMd() }, dirs: { "": true } };
     save(seeded);
     return seeded;
   }
@@ -405,14 +392,22 @@ Have fun exploring Browsidian.`;
     save(data);
   }
 
+  function allFiles() {
+    const data = ensureSeed();
+    return Object.keys(data.files || {})
+      .filter((p) => typeof data.files[p] === "string")
+      .map((p) => ({ path: p, content: data.files[p] }));
+  }
+
   function clear() {
     try {
       localStorage.removeItem(KEY);
     } catch {}
   }
 
-  return { listDir, readFile, writeFile, mkdir, deleteFile, moveFile, clear };
+  return { listDir, readFile, writeFile, mkdir, deleteFile, moveFile, clear, allFiles };
 })();
+
 
 async function tryGetPackageJsonVersion() {
   try {
@@ -534,25 +529,6 @@ const vaultHandleStore = (() => {
   return { get, set, clear };
 })();
 
-function escapeHtml(s) {
-  return (s ?? "")
-    .toString()
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
-
-function safeHref(href) {
-  const raw = (href || "").trim();
-  if (!raw) return "";
-  const lower = raw.toLowerCase();
-  if (lower.startsWith("javascript:")) return "";
-  if (lower.startsWith("data:")) return "";
-  if (lower.startsWith("vbscript:")) return "";
-  return raw;
-}
 
 function stripMdExtension(pathStr) {
   const s = (pathStr || "").toString();
@@ -633,230 +609,6 @@ async function openWikiLinkTarget(target) {
   await openFile(normalizeDir(t));
 }
 
-function renderMarkdownBasic(md) {
-  const lines = (md ?? "").toString().replaceAll("\r\n", "\n").replaceAll("\r", "\n").split("\n");
-  let i = 0;
-  let html = "";
-  let inCode = false;
-  let codeFence = "";
-  let listType = null; // "ul" | "ol"
-  let inBlockquote = false;
-
-  const closeList = () => {
-    if (listType) html += `</${listType}>`;
-    listType = null;
-  };
-  const closeBlockquote = () => {
-    if (inBlockquote) html += "</blockquote>";
-    inBlockquote = false;
-  };
-
-  const inline = (text) => {
-    const tokens = [];
-    const tokenFor = (htmlFragment) => {
-      const id = `\u0000T${tokens.length}\u0000`;
-      tokens.push({ id, html: htmlFragment });
-      return id;
-    };
-
-    let s = (text ?? "").toString();
-
-    // Inline code first to avoid parsing tags/links inside it.
-    s = s.replaceAll(/`([^`]+)`/g, (_m, code) => tokenFor(`<code>${escapeHtml(code)}</code>`));
-
-    s = s.replaceAll(/\[\[([^\]]+)\]\]/g, (_m, inner) => {
-      const [left, ...rest] = (inner || "").split("|");
-      const targetRaw = (left || "").trim();
-      const labelRaw = (rest.length ? rest.join("|") : left || "").trim();
-      const fileTarget = targetRaw.split("#")[0].trim();
-      if (!fileTarget) return escapeHtml(labelRaw || targetRaw || "");
-      const data = encodeURIComponent(fileTarget);
-      const labelHtml = escapeHtml(labelRaw || targetRaw);
-      return tokenFor(`<a href="#" data-wikilink="${escapeHtml(data)}">${labelHtml}</a>`);
-    });
-
-    // Obsidian tags: #tag or #tag/sub-tag
-    s = s.replaceAll(/(^|[^A-Za-z0-9_\\/])#([A-Za-z0-9][A-Za-z0-9_\\/-]*)/g, (_m, prefix, tag) => {
-      const t = (tag || "").trim();
-      if (!t) return `${prefix}#`;
-      const tagEsc = escapeHtml(t);
-      return `${prefix}${tokenFor(`<span class="tag" data-tag="${tagEsc}">#${tagEsc}</span>`)}`;
-    });
-
-    s = escapeHtml(s);
-    s = s.replaceAll(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-    s = s.replaceAll(/\*([^*]+)\*/g, "<em>$1</em>");
-    s = s.replaceAll(/!\[([^\]]*)\]\(([^)]+)\)/g, (_m, alt, href) => {
-      const safe = safeHref(href);
-      if (!safe) return "";
-      const srcEsc = escapeHtml(safe);
-      const altEsc = escapeHtml((alt || "").toString());
-      return `<img src="${srcEsc}" alt="${altEsc}" loading="lazy" />`;
-    });
-    s = s.replaceAll(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, label, href) => {
-      const safe = safeHref(href);
-      const labelEsc = label;
-      if (!safe) return labelEsc;
-      const hrefEsc = escapeHtml(safe);
-      const rel = hrefEsc.startsWith("#") ? "" : ' rel="noreferrer noopener" target="_blank"';
-      return `<a href="${hrefEsc}"${rel}>${labelEsc}</a>`;
-    });
-
-    for (const t of tokens) s = s.replaceAll(t.id, t.html);
-    return s;
-  };
-
-  const isTableSeparator = (line) => {
-    const s = (line || "").trim();
-    if (!s.includes("|")) return false;
-    const compact = s.replaceAll(/\s+/g, "");
-    if (!/^[\|\-:\.]+$/.test(compact)) return false;
-    // Require at least one dash group like --- between pipes.
-    return /\-/.test(compact);
-  };
-
-  const parseTableRow = (line) => {
-    let s = (line || "").trim();
-    if (s.startsWith("|")) s = s.slice(1);
-    if (s.endsWith("|")) s = s.slice(0, -1);
-    return s.split("|").map((c) => c.trim());
-  };
-
-  const flushParagraph = (buf) => {
-    if (!buf.length) return;
-    html += `<p>${buf.map((l) => inline(l)).join("<br />")}</p>`;
-    buf.length = 0;
-  };
-
-  const paragraph = [];
-
-  while (i < lines.length) {
-    const raw = lines[i];
-    const line = raw;
-    i += 1;
-
-    const fenceMatch = line.match(/^```(.*)$/);
-    if (fenceMatch) {
-      flushParagraph(paragraph);
-      closeList();
-      closeBlockquote();
-      if (!inCode) {
-        inCode = true;
-        codeFence = fenceMatch[1] || "";
-        html += `<pre><code>`;
-      } else {
-        inCode = false;
-        codeFence = "";
-        html += `</code></pre>`;
-      }
-      continue;
-    }
-
-    if (inCode) {
-      html += `${escapeHtml(line)}\n`;
-      continue;
-    }
-
-    if (/^\s*$/.test(line)) {
-      flushParagraph(paragraph);
-      closeList();
-      closeBlockquote();
-      continue;
-    }
-
-    if (/^---\s*$/.test(line) || /^\*\*\*\s*$/.test(line)) {
-      flushParagraph(paragraph);
-      closeList();
-      closeBlockquote();
-      html += "<hr />";
-      continue;
-    }
-
-    const bq = line.match(/^>\s?(.*)$/);
-    if (bq) {
-      flushParagraph(paragraph);
-      closeList();
-      if (!inBlockquote) {
-        inBlockquote = true;
-        html += "<blockquote>";
-      }
-      html += `<p>${inline(bq[1])}</p>`;
-      continue;
-    } else {
-      closeBlockquote();
-    }
-
-    const heading = line.match(/^(#{1,4})\s+(.*)$/);
-    if (heading) {
-      flushParagraph(paragraph);
-      closeList();
-      const level = heading[1].length;
-      html += `<h${level}>${inline(heading[2].trim())}</h${level}>`;
-      continue;
-    }
-
-    // Tables (GitHub/Obsidian style): header row + separator row.
-    if (line.includes("|") && i < lines.length && isTableSeparator(lines[i])) {
-      flushParagraph(paragraph);
-      closeList();
-      closeBlockquote();
-
-      const headerCells = parseTableRow(line);
-      const sepCells = parseTableRow(lines[i]);
-      i += 1;
-
-      const colCount = Math.max(headerCells.length, sepCells.length);
-      const header = Array.from({ length: colCount }, (_, idx) => headerCells[idx] ?? "");
-
-      html += "<table><thead><tr>";
-      for (const cell of header) html += `<th>${inline(cell)}</th>`;
-      html += "</tr></thead><tbody>";
-
-      while (i < lines.length) {
-        const rowLine = lines[i];
-        if (/^\s*$/.test(rowLine)) break;
-        if (!rowLine.includes("|")) break;
-        if (isTableSeparator(rowLine)) break;
-        const rowCells = parseTableRow(rowLine);
-        html += "<tr>";
-        for (let c = 0; c < colCount; c += 1) html += `<td>${inline(rowCells[c] ?? "")}</td>`;
-        html += "</tr>";
-        i += 1;
-      }
-
-      html += "</tbody></table>";
-      continue;
-    }
-
-    const ol = line.match(/^\s*\d+\.\s+(.*)$/);
-    if (ol) {
-      flushParagraph(paragraph);
-      if (listType && listType !== "ol") closeList();
-      if (!listType) listType = "ol", (html += "<ol>");
-      html += `<li>${inline(ol[1])}</li>`;
-      continue;
-    }
-
-    const ul = line.match(/^\s*[-*]\s+(.*)$/);
-    if (ul) {
-      flushParagraph(paragraph);
-      if (listType && listType !== "ul") closeList();
-      if (!listType) listType = "ul", (html += "<ul>");
-      html += `<li>${inline(ul[1])}</li>`;
-      continue;
-    }
-
-    closeList();
-    paragraph.push(line.trim());
-  }
-
-  flushParagraph(paragraph);
-  closeList();
-  closeBlockquote();
-  if (inCode) html += `</code></pre>`;
-  if (!html) return `<div class="muted">Empty document. Click to edit…</div>`;
-  return html;
-}
 
 function showPreview() {
   editorEl.hidden = true;
@@ -889,14 +641,14 @@ function showVaultModal() {
   vaultDialog.showModal();
 }
 
-async function openDemoVault() {
+async function openScratchpad() {
   if (state.dirty) {
     const ok = confirm("You have unsaved changes. Continue without saving?");
     if (!ok) return;
   }
-  setStatus("Opening demo vault…");
+  setStatus("Opening Scratchpad…");
   state.rootHandle = null;
-  state.vaultLabel = "Demo (local)";
+  state.vaultLabel = "Scratchpad (local)";
   setMode("demo");
   setAppVersion(state.appVersion || getEmbeddedAppVersion() || (await tryGetPackageJsonVersion()));
   vaultNameEl.textContent = `Vault: ${state.vaultLabel}`;
@@ -904,10 +656,122 @@ async function openDemoVault() {
   resetUiState();
   await ensureDirLoaded("");
   renderTree();
-  await openFile("Welcome.md").catch(() => {});
+  await openFile("Scratchpad.md").catch(() => {});
   setStatus("Ready.");
   if (vaultDialog?.open) vaultDialog.close();
 }
+
+function triggerDownload(filename, text) {
+  const blob = new Blob([text], { type: "text/markdown;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+async function exportScratchToDownloads() {
+  const files = scratchpadStore.allFiles();
+  if (!files.length) {
+    setStatus("Scratchpad is empty.");
+    return;
+  }
+  for (const f of files) {
+    triggerDownload(basenameOf(f.path) || "note.md", f.content);
+    // Small gap so browsers don't collapse multiple downloads into one prompt.
+    await new Promise((r) => window.setTimeout(r, 150));
+  }
+  setStatus(`Exported ${files.length} note(s) as .md files.`);
+}
+
+async function copyScratchToFolder() {
+  if (!("showDirectoryPicker" in window)) {
+    alert("Folder export needs Chrome/Edge/Brave (File System Access API). Use Export notes instead.");
+    return;
+  }
+  const files = scratchpadStore.allFiles();
+  if (!files.length) {
+    setStatus("Scratchpad is empty.");
+    return;
+  }
+  try {
+    setStatus("Pick a destination folder…");
+    const dest = await window.showDirectoryPicker({ mode: "readwrite" });
+    const existing = [];
+    let written = 0;
+    for (const f of files) {
+      const parts = splitPath(f.path);
+      const fname = parts.pop();
+      if (!fname) continue;
+      let cur = dest;
+      for (const part of parts) {
+        cur = await cur.getDirectoryHandle(part, { create: true });
+      }
+      let skip = false;
+      try {
+        await cur.getFileHandle(fname, { create: false });
+        existing.push(f.path);
+        skip = true;
+      } catch {}
+      if (skip) continue;
+      const fh = await cur.getFileHandle(fname, { create: true });
+      const w = await fh.createWritable();
+      await w.write(f.content);
+      await w.close();
+      written += 1;
+    }
+    if (existing.length) {
+      setStatus(`Copied ${written}, skipped ${existing.length} existing: ${existing.join(", ")}`);
+    } else {
+      setStatus(`Copied ${written} note(s) into "${dest.name}".`);
+    }
+  } catch (err) {
+    setStatus(`Copy error: ${err.message}`);
+  }
+}
+
+async function clearAllLocalData() {
+  const ok = confirm(
+    "Clear ALL data stored by Browsidian in this browser?\n\n" +
+      "This removes your Scratchpad notes, any saved vault folder link, theme, and tokens. This cannot be undone."
+  );
+  if (!ok) return;
+  // IndexedDB first, in order: clear() removes the handle AND closes the
+  // connection it opens (its finally calls db.close()), so the subsequent
+  // deleteDatabase is not blocked. Awaiting both before reload guarantees the
+  // vault-folder link cannot be re-granted on the next load.
+  try {
+    await vaultHandleStore.clear();
+  } catch {}
+  try {
+    await new Promise((resolve) => {
+      const req = indexedDB.deleteDatabase("obsidian-web");
+      req.onsuccess = () => resolve();
+      req.onerror = () => resolve();
+      req.onblocked = () => resolve();
+    });
+  } catch {}
+  try {
+    scratchpadStore.clear();
+  } catch {}
+  try {
+    dropboxAuthStore.clear();
+  } catch {}
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+      const k = localStorage.key(i);
+      if (k) localStorage.removeItem(k);
+    }
+  } catch {}
+  try {
+    sessionStorage.clear();
+  } catch {}
+  location.reload();
+}
+
 
 async function openDropboxVault() {
   const cfg = await dropboxGetConfig();
@@ -1030,15 +894,21 @@ function setMode(nextMode) {
     }
   };
 
+  // Scratchpad-only actions: export + copy-into-folder show up only in Scratchpad mode.
+  const isScratch = nextMode === "demo";
+  if (scratchExportBtn) scratchExportBtn.hidden = !isScratch;
+  if (scratchCopyBtn) scratchCopyBtn.hidden = !isScratch;
+
   if (nextMode === "browser") setIconBtn(selectVaultBtn, { label: "Change", title: "Change local vault" });
-  else if (nextMode === "demo") setIconBtn(selectVaultBtn, { label: "Reset", title: "Reset demo vault" });
+  else if (nextMode === "demo") setIconBtn(selectVaultBtn, { label: "Reset", title: "Reset Scratchpad" });
   else if (nextMode === "dropbox") setIconBtn(selectVaultBtn, { label: "Change", title: "Change Dropbox vault" });
   else setIconBtn(selectVaultBtn, { label: "Choose", title: "Choose local vault" });
 
   useServerBtn.hidden = nextMode === "server";
-  if (nextMode === "demo") setIconBtn(useServerBtn, { label: "Exit", title: "Exit demo" });
+  if (nextMode === "demo") setIconBtn(useServerBtn, { label: "Exit", title: "Exit Scratchpad" });
   else setIconBtn(useServerBtn, { label: "Disconnect", title: "Disconnect" });
 }
+
 
 function setDirty(isDirty) {
   state.dirty = isDirty;
@@ -1173,7 +1043,7 @@ async function mkdirDropbox(dirRel) {
 
 async function listDir(dirRel) {
   const d = normalizeDir(dirRel);
-  if (state.mode === "demo") return demoVaultStore.listDir(d);
+  if (state.mode === "demo") return scratchpadStore.listDir(d);
   if (state.mode === "dropbox") return await listDirDropbox(d);
   if (state.mode === "browser") return await listDirBrowser(d);
   const data = await apiGet(`/api/list?dir=${encodeURIComponent(d)}`);
@@ -1181,7 +1051,7 @@ async function listDir(dirRel) {
 }
 
 async function readFile(rel) {
-  if (state.mode === "demo") return demoVaultStore.readFile(rel);
+  if (state.mode === "demo") return scratchpadStore.readFile(rel);
   if (state.mode === "dropbox") return await readFileDropbox(rel);
   if (state.mode === "browser") return await readFileBrowser(rel);
   const data = await apiGet(`/api/read?path=${encodeURIComponent(rel)}`);
@@ -1189,14 +1059,14 @@ async function readFile(rel) {
 }
 
 async function writeFile(rel, content) {
-  if (state.mode === "demo") return demoVaultStore.writeFile(rel, content);
+  if (state.mode === "demo") return scratchpadStore.writeFile(rel, content);
   if (state.mode === "dropbox") return await writeFileDropbox(rel, content);
   if (state.mode === "browser") return await writeFileBrowser(rel, content);
   await apiSend("PUT", "/api/write", { path: rel, content });
 }
 
 async function mkdir(rel) {
-  if (state.mode === "demo") return demoVaultStore.mkdir(rel);
+  if (state.mode === "demo") return scratchpadStore.mkdir(rel);
   if (state.mode === "dropbox") return await mkdirDropbox(rel);
   if (state.mode === "browser") return await mkdirBrowser(rel);
   await apiSend("POST", "/api/mkdir", { path: rel });
@@ -1241,7 +1111,7 @@ async function deleteFileBrowser(fileRel) {
 
 async function deleteFilePath(fileRel) {
   if (state.mode === "demo") {
-    demoVaultStore.deleteFile(fileRel);
+    scratchpadStore.deleteFile(fileRel);
     return;
   }
   if (state.mode === "dropbox") {
@@ -1259,7 +1129,7 @@ async function deleteFilePath(fileRel) {
 async function moveFilePath(fromRel, toRel) {
   if (fromRel === toRel) return;
   if (state.mode === "demo") {
-    demoVaultStore.moveFile(fromRel, toRel);
+    scratchpadStore.moveFile(fromRel, toRel);
     return;
   }
   if (state.mode === "dropbox") {
@@ -2184,8 +2054,9 @@ async function restoreLocalVaultFromStorage() {
 selectVaultBtn.addEventListener("click", async () => {
   try {
     if (state.mode === "demo") {
-      demoVaultStore.clear();
-      await openDemoVault();
+      if (!confirm("Reset the Scratchpad? This deletes all notes saved in this browser.")) return;
+      scratchpadStore.clear();
+      await openScratchpad();
       return;
     }
     if (state.mode === "dropbox") {
@@ -2275,7 +2146,37 @@ if (vaultChooseBtn) {
 if (vaultDemoBtn) {
   vaultDemoBtn.addEventListener("click", async () => {
     try {
-      await openDemoVault();
+      await openScratchpad();
+    } catch (err) {
+      setStatus(`Error: ${err.message}`);
+    }
+  });
+}
+
+if (scratchExportBtn) {
+  scratchExportBtn.addEventListener("click", async () => {
+    try {
+      await exportScratchToDownloads();
+    } catch (err) {
+      setStatus(`Error: ${err.message}`);
+    }
+  });
+}
+
+if (scratchCopyBtn) {
+  scratchCopyBtn.addEventListener("click", async () => {
+    try {
+      await copyScratchToFolder();
+    } catch (err) {
+      setStatus(`Error: ${err.message}`);
+    }
+  });
+}
+
+if (clearDataBtn) {
+  clearDataBtn.addEventListener("click", () => {
+    try {
+      clearAllLocalData();
     } catch (err) {
       setStatus(`Error: ${err.message}`);
     }
