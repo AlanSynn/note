@@ -4,7 +4,11 @@
 
 # Browsidian
 
-Brosidian is a browser app to browse and edit an Obsidian vault directly in your browser — no install, no backend, no build step. The whole app in `public/` is static and can be hosted anywhere (including **GitHub Pages**); a small optional Node.js server is kept in the repo for local full-vault access.
+Brosidian is a browser app to browse and edit an Obsidian vault directly in your browser — no install, no backend. It ships as a static site (hostable on **GitHub Pages**).
+
+> **Two codebases live in this repo.**
+> - **`public/`** — the original zero-dependency, no-build app. This is what is **currently deployed** to GitHub Pages.
+> - **`src/` + Vite** — the **v2 React rewrite** (branch `features/react-rewrite`): React 19 + Vite + Tailwind v4 + [`@alansynn/design`](https://www.npmjs.com/package/@alansynn/design) ("Motus"), re-themed to Browsidian's dark-slate + green identity. It builds to `dist/` and is **not yet cut over** to the live deploy. Run it locally with `npm run dev`.
 
 ![Screenshot](img/screenshot.png)
 
@@ -38,8 +42,9 @@ It supports four working modes:
 
 ## Requirements
 
-- Node.js 18+ (recommended)
-- For **Browser mode**: Chrome / Edge / Brave (File System Access API)
+- For the **v2 React app** (`src/`): Node.js 20+ and npm (Vite 8 build).
+- For the **legacy static app** (`public/`) and `npm test`: Node.js 18+.
+- For **Browser mode**: Chrome / Edge / Brave (File System Access API).
 
 ## Tests
 
@@ -52,10 +57,65 @@ npm test
 Covers the `safeHref` allowlist (scheme + control-char bypass attempts), HTML escaping,
 and that raw `<script>`/`javascript:`/`data:` payloads in Markdown are neutralised.
 
+## Development (v2 React app)
+
+The `src/` app is a Vite project. It re-uses the same XSS-safe Markdown engine
+and storage backends as the original, ported verbatim — only the view layer was
+rebuilt on React + the Motus design system.
+
+```bash
+npm install        # one-time: React, Vite, Tailwind v4, @alansynn/design
+npm run dev        # dev server at http://localhost:5174
+npm run build      # production build → dist/
+npm run preview    # serve the built dist/ locally
+npm test           # security tests for the Markdown renderer (src/lib/markdown.mjs)
+```
+
+### Architecture
+
+- `src/lib/markdown.mjs` — the pure, DOM-free Markdown renderer + `safeHref`
+  allowlist (ported verbatim; the security boundary, covered by `npm test`).
+- `src/lib/stores.mjs` — storage backends: **Scratchpad** (localStorage),
+  **Browser** (File System Access API), the IndexedDB handle store, and a
+  uniform backend facade.
+- `src/lib/paths.mjs` — pure path helpers shared by every backend.
+- `src/vault.jsx` — the vault state/provider (tree, open file, autosave,
+  image handling, theme, `⌘K`/`Ctrl+S` hotkeys).
+- `src/components/*` — Sidebar, FileTree, EditorPane (edit / split / read),
+  Topbar, Statusbar, VaultDialog, CommandPalette.
+- `src/index.css` — Tailwind v4 + Motus tokens, overridden to Browsidian's
+  dark-slate (`#0b0e14`) + green (`#36d399`) palette.
+- `index.html` (repo root) — Vite entry + the strict CSP `<meta>`.
+- `app-static/` — Vite `publicDir` (favicon). Kept separate from `public/` so
+  the legacy deploy is never touched by the build.
+
+### Notes
+
+- **Tailwind must scan the design package.** Motus ships its component class
+  names as strings inside `node_modules/@alansynn/design`; Tailwind v4 does not
+  scan `node_modules` by default, so `src/index.css` declares
+  `@source "../node_modules/@alansynn/design"`. Without it, modals/buttons render
+  unstyled and mis-positioned.
+- **Editor is the default.** Opening a note shows editor + preview side by side
+  (split), not the old "preview first, click to edit" flow. Toggle via the
+  topbar or `⌘K`.
+- **Image paste** (Browser mode): paste an image into the editor → it is written
+  to `attachments/` and `![](attachments/…)` is inserted. Relative image paths
+  are resolved to blob URLs at render time (the FS-Access file is read and
+  swapped in), so vault images render instead of 404-ing against the page URL.
+  The Scratchpad cannot store binary, so paste is Browser-only there.
+- **CSP** (v2): `script-src 'self'` stays strict; `style-src 'self' 'unsafe-inline'`
+  (Radix/motion inline styles); `img-src … blob:` for pasted/resolved images.
+
 ## Deployment (GitHub Pages)
 
 The app ships as a static site in `public/`. On every push to `main`, the
 `.github/workflows/deploy-pages.yml` workflow publishes `public/` to GitHub Pages.
+
+> The v2 React app builds to `dist/`. Once it is reviewed and approved, the
+> workflow will be switched to build (`npm run build`) and upload `dist/`
+> instead of `public/`. Until then `public/` remains the live artifact and is
+> intentionally left untouched by the Vite build.
 The version shown in the footer is stamped into `public/index.html` (`__APP_VERSION__`)
 from `package.json` at deploy time.
 

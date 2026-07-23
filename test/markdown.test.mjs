@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { safeHref, escapeHtml, renderMarkdownBasic } from "../public/markdown.mjs";
+import { safeHref, escapeHtml, renderMarkdownBasic } from "../src/lib/markdown.mjs";
 
 // Control chars are built at runtime so this file's source stays 100% printable
 // (no literal NUL/tab/newline bytes). Mirrors markdown.mjs's own approach.

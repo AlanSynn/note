@@ -1,0 +1,486 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createBackend, handleStore, scratchpad } from "./lib/stores.mjs";
+import { basenameOf, parentDirOf, normalizeDir, joinPath, stripMdExtension } from "./lib/paths.mjs";
+
+const AUTOSAVE_DELAY_MS = 1200;
+
+const VaultContext = createContext(null);
+export const useVault = () => {
+  const ctx = useContext(VaultContext);
+  if (!ctx) throw new Error("useVault must be used inside <VaultProvider>");
+  return ctx;
+};
+
+async function verifyPermission(handle) {
+  const opts = { mode: "readwrite" };
+  try {
+    if ((await handle.queryPermission(opts)) === "granted") return true;
+    if ((await handle.requestPermission(opts)) === "granted") return true;
+  } catch {}
+  return false;
+}
+
+export function VaultProvider({ children }) {
+  const [mode, setMode] = useState(null); // 'scratch' | 'browser' | null
+  const [rootHandle, setRootHandle] = useState(null);
+  const [vaultLabel, setVaultLabel] = useState("");
+  const [childrenByDir, setChildrenByDir] = useState({}); // dir -> entries[]
+  const [expanded, setExpanded] = useState(() => new Set([""]));
+  const [activePath, setActivePath] = useState(null);
+  const [activeContent, setActiveContent] = useState("");
+  const [savedContent, setSavedContent] = useState("");
+  const [filter, setFilter] = useState("");
+  const [selectedDir, setSelectedDir] = useState("");
+  const [view, setView] = useState("split"); // 'edit' | 'split' | 'read'
+  const [theme, setTheme] = useState(() => localStorage.getItem("theme") || "dark");
+  const [status, setStatus] = useState("Ready.");
+  const [paletteOpen, setPaletteOpen] = useState(false);
+
+  // Lightweight modal prompt/confirm primitives (no native prompt/confirm).
+  const [prompt, setPrompt] = useState(null); // {title,label,defaultValue,help,okLabel,resolve}
+  const [confirm, setConfirm] = useState(null); // {title,body,okLabel,danger,resolve}
+
+  const backend = useMemo(() => (mode ? createBackend(mode, rootHandle) : null), [mode, rootHandle]);
+
+  const contentRef = useRef("");
+  const autosaveTimer = useRef(null);
+  const blobCache = useRef(new Map());
+
+  const dirty = activeContent !== savedContent;
+
+  // ---- theme side-effects ----
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+    localStorage.setItem("theme", theme);
+  }, [theme]);
+
+  // ---- restore a previously-picked Browser vault on load ----
+  useEffect(() => {
+    (async () => {
+      try {
+        const handle = await handleStore.get();
+        if (handle && (await verifyPermission(handle))) {
+          await openBrowser(handle, { skipPicker: true });
+          return;
+        }
+      } catch {}
+      setMode(null);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // ---- prompt/confirm helpers ----
+  const runPrompt = useCallback((opts) => new Promise((resolve) => setPrompt({ ...opts, resolve })), []);
+  const runConfirm = useCallback((opts) => new Promise((resolve) => setConfirm({ ...opts, resolve })), []);
+
+  // ---- status ----
+  const flash = useCallback((msg) => setStatus(msg), []);
+
+  // ---- tree loading ----
+  const loadDir = useCallback(
+    async (dir) => {
+      if (!backend) return;
+      const d = normalizeDir(dir);
+      try {
+        const entries = await backend.listDir(d);
+        setChildrenByDir((prev) => ({ ...prev, [d]: entries }));
+      } catch (e) {
+        flash(`Could not list ${d || "vault"}: ${e.message}`);
+      }
+    },
+    [backend, flash]
+  );
+
+  const reloadTree = useCallback(async () => {
+    setChildrenByDir({});
+    for (const d of expandedRef.current) await loadDir(d);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadDir]);
+
+  const expandedRef = useRef(expanded);
+  useEffect(() => {
+    expandedRef.current = expanded;
+  }, [expanded]);
+
+  // Load root whenever a vault opens.
+  useEffect(() => {
+    if (backend) loadDir("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [backend]);
+
+  const toggleDir = useCallback(
+    async (dir) => {
+      const d = normalizeDir(dir);
+      setExpanded((prev) => {
+        const next = new Set(prev);
+        if (next.has(d)) next.delete(d);
+        else next.add(d);
+        return next;
+      });
+      if (!childrenByDir[d]) await loadDir(d);
+    },
+    [childrenByDir, loadDir]
+  );
+
+  // ---- saving ----
+  const save = useCallback(
+    async (pathArg) => {
+      const path = pathArg || activePath;
+      const content = contentRef.current;
+      if (!backend || !path) return;
+      try {
+        await backend.writeFile(path, content);
+        setSavedContent(content);
+        flash("Saved.");
+      } catch (e) {
+        flash(`Save failed: ${e.message}`);
+      }
+    },
+    [activePath, backend, flash]
+  );
+
+  const scheduleAutosave = useCallback(() => {
+    if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
+    autosaveTimer.current = setTimeout(() => {
+      if (contentRef.current !== savedContentRef.current) save();
+    }, AUTOSAVE_DELAY_MS);
+  }, [save]);
+
+  const savedContentRef = useRef(savedContent);
+  useEffect(() => {
+    savedContentRef.current = savedContent;
+  }, [savedContent]);
+
+  // ---- content editing ----
+  const setContent = useCallback(
+    (next) => {
+      setActiveContent(next);
+      contentRef.current = next;
+      scheduleAutosave();
+    },
+    [scheduleAutosave]
+  );
+
+  // ---- open / close vault ----
+  const openScratchpad = useCallback(() => {
+    setMode("scratch");
+    setRootHandle(null);
+    setVaultLabel("Scratchpad");
+    setActivePath(null);
+    setActiveContent("");
+    setSavedContent("");
+    setSelectedDir("");
+    setExpanded(new Set([""]));
+    setStatus("Scratchpad ready.");
+    // open the intro note if present
+    setTimeout(async () => {
+      try {
+        const entries = scratchpad.listDir("");
+        const first = entries.find((e) => e.type === "file");
+        if (first) await openFile(first.path, "scratch");
+      } catch {}
+    }, 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const openBrowser = useCallback(
+    async (handle, { skipPicker } = {}) => {
+      if (!skipPicker && !handle) {
+        try {
+          handle = await window.showDirectoryPicker({ id: "browsidian-vault", mode: "readwrite" });
+        } catch {
+          return;
+        }
+      }
+      if (!handle) return;
+      if (!(await verifyPermission(handle))) {
+        flash("Permission denied for that folder.");
+        return;
+      }
+      await handleStore.set(handle).catch(() => {});
+      setRootHandle(handle);
+      setMode("browser");
+      setVaultLabel(handle.name);
+      setActivePath(null);
+      setActiveContent("");
+      setSavedContent("");
+      setSelectedDir("");
+      setExpanded(new Set([""]));
+      setStatus(`Opened ${handle.name}.`);
+    },
+    [flash]
+  );
+
+  const closeVault = useCallback(async () => {
+    if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
+    await handleStore.clear().catch(() => {});
+    setMode(null);
+    setRootHandle(null);
+    setVaultLabel("");
+    setActivePath(null);
+    setActiveContent("");
+    setSavedContent("");
+    setChildrenByDir({});
+  }, []);
+
+  // ---- file ops ----
+  const openFile = useCallback(
+    async (path, modeArg) => {
+      const be = modeArg === "scratch" ? createBackend("scratch", null) : backend;
+      if (!be) return;
+      try {
+        const content = await be.readFile(path);
+        setActivePath(path);
+        setActiveContent(content);
+        setSavedContent(content);
+        contentRef.current = content;
+        if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
+        flash(`Opened ${basenameOf(path)}.`);
+      } catch (e) {
+        flash(`Could not open ${path}: ${e.message}`);
+      }
+    },
+    [backend, flash]
+  );
+
+  const defaultParent = useCallback(() => {
+    if (selectedDir) return selectedDir;
+    if (activePath) return parentDirOf(activePath);
+    return "";
+  }, [selectedDir, activePath]);
+
+  const newFile = useCallback(async () => {
+    if (!backend) return;
+    const base = defaultParent();
+    const name = await runPrompt({
+      title: "New file",
+      label: "File name",
+      defaultValue: `${base ? base + "/" : ""}Untitled.md`,
+      help: "Must end in .md",
+      okLabel: "Create",
+    });
+    if (name === null) return;
+    const path = name.replaceAll("\\", "/").replace(/^\/+/, "");
+    if (!path.toLowerCase().endsWith(".md")) {
+      flash("New files must be Markdown (.md).");
+      return;
+    }
+    try {
+      await backend.writeFile(path, "");
+      await reloadTree();
+      // ensure parent expanded
+      const parent = parentDirOf(path);
+      if (parent) setExpanded((p) => new Set(p).add(normalizeDir(parent)));
+      await openFile(path);
+    } catch (e) {
+      flash(`Could not create file: ${e.message}`);
+    }
+  }, [backend, defaultParent, runPrompt, reloadTree, openFile, flash]);
+
+  const newFolder = useCallback(async () => {
+    if (!backend) return;
+    const base = defaultParent();
+    const name = await runPrompt({
+      title: "New folder",
+      label: "Folder path",
+      defaultValue: `${base ? base + "/" : ""}Folder`,
+      okLabel: "Create",
+    });
+    if (name === null) return;
+    const path = name.replaceAll("\\", "/").replace(/^\/+/, "").replace(/\/+$/, "");
+    if (!path) return;
+    try {
+      await backend.mkdir(path);
+      await reloadTree();
+      setExpanded((p) => new Set(p).add(normalizeDir(path)));
+      setSelectedDir(normalizeDir(path));
+    } catch (e) {
+      flash(`Could not create folder: ${e.message}`);
+    }
+  }, [backend, defaultParent, runPrompt, reloadTree, flash]);
+
+  const deleteFile = useCallback(
+    async (path) => {
+      if (!backend) return;
+      const ok = await runConfirm({
+        title: "Delete file",
+        body: `Delete ${basenameOf(path)}? This cannot be undone.`,
+        okLabel: "Delete",
+        danger: true,
+      });
+      if (!ok) return;
+      try {
+        await backend.deleteFile(path);
+        if (activePath === path) {
+          setActivePath(null);
+          setActiveContent("");
+          setSavedContent("");
+        }
+        await reloadTree();
+        flash("Deleted.");
+      } catch (e) {
+        flash(`Delete failed: ${e.message}`);
+      }
+    },
+    [backend, runConfirm, activePath, reloadTree, flash]
+  );
+
+  // ---- wikilink resolution: open by note name (basename without .md) ----
+  const openByWikilink = useCallback(
+    async (target) => {
+      const bare = stripMdExtension(decodeURIComponent(target)).trim();
+      if (!bare) return;
+      // Match a known file path whose stem (basename without ext) equals target.
+      const all = Object.values(childrenByDir).flat();
+      const match = all.find((e) => e.type === "file" && stripMdExtension(basenameOf(e.path)) === bare);
+      if (match) {
+        await openFile(match.path);
+        return;
+      }
+      flash(`No note named “${bare}”.`);
+    },
+    [childrenByDir, openFile, flash]
+  );
+
+  // ---- image paste: write blob to attachments/, insert markdown ----
+  const insertImage = useCallback(
+    async (blob, suggestedName) => {
+      if (!backend) return null;
+      const ext = (blob.type.split("/")[1] || "png").split("+")[0];
+      const name = suggestedName || `Pasted-${Date.now()}.${ext}`;
+      const rel = `attachments/${name}`;
+      try {
+        await backend.writeBlob(rel, blob);
+      } catch (e) {
+        flash(`Could not save image: ${e.message}`);
+        return null;
+      }
+      await reloadTree();
+      return rel;
+    },
+    [backend, reloadTree, flash]
+  );
+
+  // ---- resolve a relative/attachment image src → blob URL (browser only) ----
+  const resolveImageSrc = useCallback(
+    async (path) => {
+      if (!backend || !backend.readBlob) return null;
+      const cached = blobCache.current.get(path);
+      if (cached) return cached;
+      try {
+        const blob = await backend.readBlob(path);
+        const url = URL.createObjectURL(blob);
+        blobCache.current.set(path, url);
+        return url;
+      } catch {
+        return null;
+      }
+    },
+    [backend]
+  );
+
+  // Revoke blob cache when the vault changes.
+  useEffect(() => {
+    blobCache.current.forEach((u) => URL.revokeObjectURL(u));
+    blobCache.current = new Map();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, rootHandle]);
+
+  // ---- scratchpad extras ----
+  const exportNotes = useCallback(async () => {
+    const files = scratchpad.allFiles();
+    if (!files.length) {
+      flash("No scratch notes to export.");
+      return;
+    }
+    for (const f of files) {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([f.content], { type: "text/markdown" }));
+      a.download = basenameOf(f.path);
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+    flash(`Exported ${files.length} note(s).`);
+  }, [flash]);
+
+  const clearData = useCallback(async () => {
+    const ok = await runConfirm({
+      title: "Clear all local data",
+      body: "Wipes the Scratchpad, any saved vault link, theme and session data in this browser. Reloads the page.",
+      okLabel: "Clear & reload",
+      danger: true,
+    });
+    if (!ok) return;
+    scratchpad.clear();
+    await handleStore.clear().catch(() => {});
+    localStorage.removeItem("theme");
+    try {
+      indexedDB.deleteDatabase("obsidian-web");
+    } catch {}
+    location.reload();
+  }, [runConfirm]);
+
+  // ---- global hotkeys: Ctrl/Cmd+S save, Cmd+K palette ----
+  useEffect(() => {
+    const onKey = (e) => {
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        if (activePath) save();
+      } else if (mod && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((o) => !o);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [activePath, save]);
+
+  const value = {
+    mode,
+    backend,
+    vaultLabel,
+    childrenByDir,
+    expanded,
+    activePath,
+    activeContent,
+    savedContent,
+    dirty,
+    filter,
+    setFilter,
+    selectedDir,
+    setSelectedDir,
+    view,
+    setView,
+    theme,
+    toggleTheme: () => setTheme((t) => (t === "dark" ? "light" : "dark")),
+    status,
+    paletteOpen,
+    setPaletteOpen,
+    prompt,
+    setPrompt,
+    confirm,
+    setConfirm,
+    // actions
+    openScratchpad,
+    openBrowser,
+    closeVault,
+    loadDir,
+    toggleDir,
+    reloadTree,
+    openFile,
+    openByWikilink,
+    setContent,
+    save,
+    newFile,
+    newFolder,
+    deleteFile,
+    insertImage,
+    resolveImageSrc,
+    exportNotes,
+    clearData,
+    defaultParent,
+  };
+
+  return <VaultContext.Provider value={value}>{children}</VaultContext.Provider>;
+}
