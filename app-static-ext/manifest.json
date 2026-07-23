@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "note",
+  "version": "0.0.0",
+  "description": "Quick notes on every new tab. A Scratchpad that lives in your browser, plus a launcher for the full vault editor on the web.",
+  "icons": {
+    "16": "icon16.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
+  "chrome_url_overrides": {
+    "newtab": "index.html"
+  },
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'"
+  }
+}

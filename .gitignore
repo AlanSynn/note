@@ -1,5 +1,6 @@
 node_modules/
 dist/
+extension/
 .omc/
 *.local
 .DS_Store
