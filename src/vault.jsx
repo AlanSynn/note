@@ -2,6 +2,17 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { createBackend, handleStore, scratchpad } from "./lib/stores.mjs";
 import { basenameOf, parentDirOf, normalizeDir, joinPath, stripMdExtension } from "./lib/paths.mjs";
 import { IS_EXTENSION, HOSTED_APP_URL } from "./lib/env.mjs";
+import {
+  syncNow,
+  transports,
+  getSettings,
+  saveSettings,
+  gistTokenLooksValid,
+  isChromeSyncAvailable,
+  anySyncEnabled,
+  clearChromeSync,
+  isLikelySelfChange,
+} from "./lib/sync.mjs";
 
 const AUTOSAVE_DELAY_MS = 1200;
 
@@ -37,6 +48,12 @@ export function VaultProvider({ children }) {
   const [status, setStatus] = useState("Ready.");
   const [paletteOpen, setPaletteOpen] = useState(false);
 
+  // ---- Scratchpad sync (Gist + chrome.storage.sync) ----
+  const [syncOpen, setSyncOpen] = useState(false);
+  const [syncStatus, setSyncStatus] = useState("idle"); // idle | syncing | ok | error
+  const [syncError, setSyncError] = useState("");
+  const [syncTick, setSyncTick] = useState(0); // bump to re-read settings after changes
+
   // Lightweight modal prompt/confirm primitives (no native prompt/confirm).
   const [prompt, setPrompt] = useState(null); // {title,label,defaultValue,help,okLabel,resolve}
   const [confirm, setConfirm] = useState(null); // {title,body,okLabel,danger,resolve}
@@ -46,6 +63,10 @@ export function VaultProvider({ children }) {
   const contentRef = useRef("");
   const autosaveTimer = useRef(null);
   const blobCache = useRef(new Map());
+  const activePathRef = useRef(null);
+  const applyingRemoteRef = useRef(false); // suppress change-driven sync while applying remote
+  const syncTimerRef = useRef(null);
+  const syncInFlightRef = useRef(false); // serialize sync passes — prevents orphan/duplicate gist pushes
 
   const dirty = activeContent !== savedContent;
 
@@ -158,6 +179,9 @@ export function VaultProvider({ children }) {
   useEffect(() => {
     savedContentRef.current = savedContent;
   }, [savedContent]);
+  useEffect(() => {
+    activePathRef.current = activePath;
+  }, [activePath]);
 
   // ---- content editing ----
   const setContent = useCallback(
@@ -530,7 +554,7 @@ export function VaultProvider({ children }) {
   const clearData = useCallback(async () => {
     const ok = await runConfirm({
       title: "Clear all local data",
-      body: "Wipes the Scratchpad, any saved vault link, theme and session data in this browser. Reloads the page.",
+      body: "Wipes the Scratchpad, any saved vault link, sync tokens/state, theme and session data in this browser. Reloads the page.",
       okLabel: "Clear & reload",
       danger: true,
     });
@@ -538,11 +562,187 @@ export function VaultProvider({ children }) {
     scratchpad.clear();
     await handleStore.clear().catch(() => {});
     localStorage.removeItem("theme");
+    localStorage.removeItem("syncSettingsV1");
+    localStorage.removeItem("syncStateV1");
+    await clearChromeSync().catch(() => {}); // also wipe this profile's chrome.storage.sync copy
     try {
       indexedDB.deleteDatabase("obsidian-web");
     } catch {}
     location.reload();
   }, [runConfirm]);
+
+  // ---- Scratchpad sync orchestration ----
+  const applyRemoteWrites = useCallback(
+    async (writes, deletes) => {
+      applyingRemoteRef.current = true;
+      try {
+        for (const { path, content } of writes) scratchpad.writeFile(path, content);
+        for (const path of deletes) {
+          try {
+            scratchpad.deleteFile(path);
+          } catch {}
+        }
+        await reloadTree();
+        // Refresh the open note if it was overwritten by the merge.
+        const ap = activePathRef.current;
+        if (ap) {
+          try {
+            const c = scratchpad.readFile(ap);
+            setActiveContent(c);
+            setSavedContent(c);
+            contentRef.current = c;
+          } catch {
+            /* open note was deleted remotely */
+          }
+        }
+      } finally {
+        applyingRemoteRef.current = false;
+      }
+    },
+    [reloadTree]
+  );
+
+  const runTransport = useCallback(
+    async (name) => {
+      if (syncInFlightRef.current) return; // a pass is mid-flight; its result covers this one
+      const transport = transports[name];
+      if (!transport) return;
+      syncInFlightRef.current = true;
+      setSyncStatus("syncing");
+      setSyncError("");
+      try {
+        await syncNow({ transport, applyWrites: applyRemoteWrites });
+        setSyncStatus("ok");
+      } catch (e) {
+        if (e.name === "SyncAuthError") {
+          const s = getSettings();
+          delete s.gistToken;
+          delete s.gistId;
+          saveSettings(s);
+          setSyncTick((x) => x + 1);
+        }
+        setSyncStatus("error");
+        setSyncError(e.message);
+        flash(`Sync failed: ${e.message}`);
+      } finally {
+        syncInFlightRef.current = false;
+      }
+    },
+    [applyRemoteWrites, flash]
+  );
+
+  const syncAll = useCallback(async () => {
+    const s = getSettings();
+    if (s.gistToken) await runTransport("gist");
+    if (isChromeSyncAvailable && s.chromeOn) await runTransport("chrome");
+  }, [runTransport]);
+
+  const scheduleSync = useCallback(() => {
+    if (applyingRemoteRef.current) return;
+    if (mode !== "scratch") return;
+    if (!anySyncEnabled()) return;
+    if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = setTimeout(() => {
+      syncTimerRef.current = null;
+      syncAll();
+    }, 3000);
+  }, [mode, syncAll]);
+
+  const connectGist = useCallback(
+    async (token) => {
+      const t = (token || "").trim();
+      if (!t) {
+        flash("Paste a GitHub token first.");
+        return false;
+      }
+      setSyncStatus("syncing");
+      setSyncError("");
+      try {
+        const valid = await gistTokenLooksValid(t);
+        if (!valid) {
+          setSyncStatus("error");
+          setSyncError("GitHub rejected the token.");
+          flash("GitHub rejected the token.");
+          return false;
+        }
+        const s = getSettings();
+        s.gistToken = t;
+        saveSettings(s);
+        setSyncTick((x) => x + 1);
+        await runTransport("gist");
+        flash("Connected to GitHub Gist sync.");
+        return true;
+      } catch (e) {
+        setSyncStatus("error");
+        setSyncError(e.message);
+        flash(`Connect failed: ${e.message}`);
+        return false;
+      }
+    },
+    [runTransport, flash]
+  );
+
+  const disconnectGist = useCallback(() => {
+    const s = getSettings();
+    delete s.gistToken;
+    delete s.gistId;
+    saveSettings(s);
+    setSyncTick((x) => x + 1);
+    setSyncStatus("idle");
+    flash("Disconnected Gist sync.");
+  }, [flash]);
+
+  const setChromeSync = useCallback(
+    async (on) => {
+      const s = getSettings();
+      s.chromeOn = on;
+      saveSettings(s);
+      setSyncTick((x) => x + 1);
+      if (on) {
+        await runTransport("chrome");
+        flash("Chrome account sync on.");
+      } else {
+        flash("Chrome account sync off.");
+      }
+    },
+    [runTransport, flash]
+  );
+
+  // Drive sync for the whole Scratchpad session: initial pull, debounced push
+  // after every scratch write, pull on reconnect, and (extension) pull on remote
+  // chrome.storage changes. Listeners bind once on entering scratch and stay for
+  // the session — scheduleSync live-reads anySyncEnabled(), so a backend enabled
+  // later (connectGist / setChromeSync, which run their own first sync) just works.
+  useEffect(() => {
+    if (mode !== "scratch") return;
+    if (anySyncEnabled()) syncAll().catch(() => {}); // initial pull
+    const onChange = () => scheduleSync();
+    const onOnline = () => {
+      if (anySyncEnabled()) syncAll().catch(() => {});
+    };
+    window.addEventListener("note:scratch-change", onChange);
+    window.addEventListener("online", onOnline);
+    let chromeListener = null;
+    if (isChromeSyncAvailable && typeof chrome !== "undefined" && chrome.storage?.onChanged) {
+      chromeListener = (changes, area) => {
+        // Another profile/device updated the synced copy → pull + merge. Ignore
+        // echoes of our own write (isLikelySelfChange) so we can't loop.
+        if (
+          area === "sync" &&
+          !isLikelySelfChange() &&
+          Object.keys(changes).some((k) => k.startsWith("noteSync_"))
+        )
+          scheduleSync();
+      };
+      chrome.storage.onChanged.addListener(chromeListener);
+    }
+    return () => {
+      window.removeEventListener("note:scratch-change", onChange);
+      window.removeEventListener("online", onOnline);
+      if (chromeListener) chrome.storage.onChanged.removeListener(chromeListener);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode]);
 
   // ---- global hotkeys: Ctrl/Cmd+S save, Cmd+K palette ----
   useEffect(() => {
@@ -559,6 +759,11 @@ export function VaultProvider({ children }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [activePath, save]);
+
+  // Read sync settings once per render; a syncTick bump re-renders, so the dialog
+  // always reflects the latest token/gistId/lastSyncedAt without 4× re-reads.
+  void syncTick;
+  const syncSettings = getSettings();
 
   const value = {
     mode,
@@ -607,6 +812,20 @@ export function VaultProvider({ children }) {
     exportNotes,
     clearData,
     defaultParent,
+    // sync (Scratchpad)
+    syncOpen,
+    setSyncOpen,
+    syncStatus,
+    syncError,
+    syncLastSyncedAt: syncSettings.lastSyncedAt,
+    gistConnected: !!syncSettings.gistToken,
+    gistId: syncSettings.gistId,
+    chromeSyncAvailable: isChromeSyncAvailable,
+    chromeSyncOn: !!syncSettings.chromeOn,
+    connectGist,
+    disconnectGist,
+    setChromeSync,
+    syncNow: syncAll,
   };
 
   return <VaultContext.Provider value={value}>{children}</VaultContext.Provider>;

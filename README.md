@@ -15,7 +15,7 @@ note is a browser app to browse and edit an Obsidian vault directly in your brow
 It supports four working modes:
 
 - **Browser mode**: the browser accesses a folder you pick (File System Access API) and edits it directly. This is the real vault editor and works on any static host (Chrome / Edge / Brave).
-- **Scratchpad mode**: quick notes saved **in this browser only** (`localStorage`). Useful on a shared/conference machine where your vault isn't mounted — jot a note, then **export** it or **copy it into your vault folder** later. (This replaces the old "Demo" mode.)
+- **Scratchpad mode**: quick notes saved **in this browser** (`localStorage`). Useful on a shared/conference machine where your vault isn't mounted — jot a note, then **export** it or **copy it into your vault folder** later. Optionally **sync across devices** via a GitHub Gist (web + extension) or your Chrome account (extension only) — see [Sync](#sync-cross-device-scratchpad). (This replaces the old "Demo" mode.)
 - **Server mode** (optional, local): a Node.js server reads/writes files on disk in a configured vault folder. Needs the bundled `server.js`; not available on a static host.
 - **Dropbox mode** (optional, local): connect to Dropbox and work on a remote vault. Needs server-side OAuth endpoints; hidden on static deployments.
 
@@ -34,7 +34,7 @@ It supports four working modes:
 - Drag & drop a file onto a folder to move it
 - Click a folder to select it (used as default destination for new files/folders)
 - Dark / Light mode toggle (persisted in `localStorage`)
-- **Scratchpad**: in-browser notes with **Export notes** (download every note as `.md`) and **Copy to folder…** (write notes into a vault folder you pick); **Clear data** wipes all browser-side data for shared machines
+- **Scratchpad**: in-browser notes with **Export notes** (download every note as `.md`) and **Copy to folder…** (write notes into a vault folder you pick); optional **cross-device sync** (GitHub Gist, or Chrome account in the extension); **Clear data** wipes all browser-side data for shared machines
 - Subtle, consistent UI styling (dark + light)
 - Flat, subtle SVG icon set (no external dependencies)
 - App logo + favicon
@@ -85,9 +85,16 @@ npm test           # security tests for the Markdown renderer (src/lib/markdown.
   (`location.protocol === "chrome-extension:"`) and `HOSTED_APP_URL`. Enables a
   single bundle to serve both the web app and the Chrome extension with no build
   flag for app logic.
+- `src/lib/sync-merge.mjs` — pure, storage-free merge logic for Scratchpad sync
+  (per-note last-write-wins on mtime, deletion tombstones pruned after 30 days).
+  Extracted so the LWW/tombstone rules are unit-tested in isolation.
+- `src/lib/sync.mjs` — the two no-backend sync transports (GitHub Gist +
+  `chrome.storage.sync`) and the `syncNow` orchestrator (pull → reconcile →
+  apply → no-op-skip-or-push). Storage/transport only; no React.
 - `src/vault.jsx` — the vault state/provider (tree, open file, autosave,
-  image handling, theme, `⌘K`/`Ctrl+S` hotkeys; extension branches auto-open the
-  Scratchpad on new tab and route Browser mode to the hosted web app).
+  image handling, theme, `⌘K`/`Ctrl+S` hotkeys, Scratchpad sync wiring; extension
+  branches auto-open the Scratchpad on new tab and route Browser mode to the
+  hosted web app).
 - `src/components/*` — Sidebar, FileTree, EditorPane (edit / split / read),
   Topbar, Statusbar, VaultDialog, CommandPalette.
 - `src/index.css` — Tailwind v4 + Motus tokens used natively (electric-violet
@@ -210,12 +217,62 @@ Extension pages ignore the `<meta>` CSP — the **manifest**
 ```
 default-src 'self'; script-src 'self';
 style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:;
-connect-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'
+connect-src 'self' https://api.github.com; base-uri 'self'; form-action 'self'; object-src 'none'
 ```
 
 `script-src 'self'` (no `unsafe-inline`/`unsafe-eval`, no remote hosts) — the
-extension loads no remote code and phones home to nothing. The Cloudflare
-analytics beacon allowed by the web build is scrubbed from the extension artifact.
+extension loads no remote code. The only non-`self` connect target is
+`https://api.github.com`, used solely for user-initiated Scratchpad sync via a
+GitHub Gist (see [Sync](#sync-cross-device-scratchpad)). The Cloudflare analytics
+beacon allowed by the web build is scrubbed from the extension artifact. The
+manifest's sole permission is `storage` (for `chrome.storage.sync` account sync).
+
+## Sync (cross-device Scratchpad)
+
+By default Scratchpad notes live in **this browser only**. Optional **cross-device sync**
+keeps the same notes on every device, with **no backend** — the app talks directly to a
+remote store you control. Open **Sync** (the ⟳ icon, top-right, Scratchpad mode) to configure.
+
+Two transports, both can be on at once:
+
+- **GitHub Gist** (web **and** extension). Your notes sync to a **private** Gist on your
+  GitHub account, authenticated by a **fine-grained Personal Access Token** you generate.
+  Works everywhere the app runs.
+- **Chrome account sync** (extension only). Uses `chrome.storage.sync`, which Chrome syncs
+  through your signed-in Google account automatically — **zero config, no token**. Capped at
+  ~100 KB total (the app chunks the payload to fit).
+
+### Setting up Gist sync
+
+1. On GitHub → **Settings → Developer settings → Personal access tokens → Fine-grained tokens →
+   Generate new token**.
+2. Under **Account permissions**, grant **Gists → Read and write** (no other scopes needed).
+3. Copy the token (`github_pat_…`) and paste it into the Sync dialog → **Connect**.
+4. The app validates the token against the GitHub API, then creates (or reuses) a private
+   Gist named `note-scratchpad.json`. Its id is remembered so later syncs update the same Gist.
+
+The token is **yours**, stored **only in this browser's `localStorage`**, and used solely to
+call `https://api.github.com`. It never leaves your device except in that authenticated call.
+Use a gist-scoped token; revoke it any time from GitHub (the app forgets it when you
+**Disconnect** or **Clear data**).
+
+### How syncing works
+
+- **What syncs:** Scratchpad **text notes only**. **Browser mode** (a local vault folder) is
+  intentionally not synced — it already lives on your disk.
+- **Conflict policy:** **last-write-wins per note** by edit time (ms). If two devices edit the
+  same note, the newer edit wins.
+- **Deletions:** propagate via **tombstones**. A note deleted on one device disappears on the
+  others after they sync. Tombstones are pruned after **30 days** to bound growth.
+- **Cadence:** on open/reconnect it pulls; after each scratch edit it pushes (debounced ~3 s).
+  The orchestrator **skips a push when nothing changed**, so an echo of its own write can't
+  loop. (Extension) a remote `chrome.storage.sync` change triggers a pull + merge.
+- **Quota:** Chrome account sync holds ~100 KB; an oversized Scratchpad fails loudly with a
+  message to use Gist or export instead. Gist has no practical limit for notes.
+
+> **Known limitation (last-write-wins):** a delete on one device can be transiently undone by a
+> peer that hasn't yet synced that deletion. It self-heals once every device pulls the
+> tombstone. This is the usual LWW tradeoff and is documented in `src/lib/sync-merge.mjs`.
 
 ## Getting started
 
@@ -252,8 +309,8 @@ Open the app, then click **Choose local vault** and select your vault folder.
 
 If your browser (or an automation agent) cannot use the folder picker, or you are on a
 shared machine, click **Open Scratchpad** in the “Open a vault” dialog. The Scratchpad
-opens `Scratchpad.md` by default and stores notes **in this browser only** — they do
-**not** sync across devices or via your browser account.
+opens `Scratchpad.md` by default and stores notes **in this browser**. They sync across
+devices only if you turn on **Sync** (Gist / Chrome account); otherwise they stay local.
 
 Move notes out of the Scratchpad with the toolbar buttons (visible only in Scratchpad mode):
 
@@ -387,15 +444,25 @@ Notes:
 - A strict **Content-Security-Policy** (`script-src 'self'`, `style-src 'self'`,
   `connect-src 'self'`, `object-src 'none'`, …) is delivered via a `<meta>` tag, so even a
   future renderer regression cannot execute injected scripts on a static host.
-- **Scratchpad notes are per-browser, per-origin** (`localStorage`/`IndexedDB`): they do
-  **not** sync across machines via your browser account. Treat the Scratchpad as temporary;
-  use **Clear data** (footer) on shared machines.
+- **Scratchpad notes are per-browser, per-origin** (`localStorage`/`IndexedDB`) by default;
+  cross-device sync is **opt-in** (see [Sync](#sync-cross-device-scratchpad)) and never
+  automatic. Treat the Scratchpad as temporary on a shared machine; use **Clear data**
+  (footer) before walking away.
+- **Cross-device sync is token/account-bound, not server-backed.** Gist sync stores notes
+  in a **private** Gist under **your** GitHub account, authenticated by a **gist-scoped**
+  fine-grained PAT that lives only in this browser's `localStorage`; the app calls
+  `https://api.github.com` directly with it. The CSP keeps `script-src 'self'` strict, so an
+  injected script still cannot exfiltrate the token (it is not reachable from the renderer).
+  Chrome-account sync rides `chrome.storage.sync` (no token). **Clear data** wipes the
+  stored token, sync state, and the local `chrome.storage.sync` copy.
 - **Chrome extension** reuses the exact same XSS-safe bundle as the web app (no new
   render sinks); the manifest CSP `extension_pages` is `default-src 'self';
-  script-src 'self'` (no inline/eval/remote) and declares **no permissions** and **no
-  host permissions** — it only overrides the new tab. Local-vault editing is handed off
-  to the web app via `window.open(..., "noopener")` (the FS-Access picker is unreliable
-  on `chrome-extension://` pages). See [Chrome extension](#chrome-extension-new-tab-notes).
+  script-src 'self'` (no inline/eval/remote), with `connect-src 'self'
+  https://api.github.com` for opt-in Gist sync. It declares only the **`storage`**
+  permission (for `chrome.storage.sync` account sync) and **no host permissions** — it only
+  overrides the new tab. Local-vault editing is handed off to the web app via
+  `window.open(..., "noopener")` (the FS-Access picker is unreliable on
+  `chrome-extension://` pages). See [Chrome extension](#chrome-extension-new-tab-notes).
 
 ## Troubleshooting
 

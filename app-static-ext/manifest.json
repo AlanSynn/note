@@ -11,7 +11,8 @@
   "chrome_url_overrides": {
     "newtab": "index.html"
   },
+  "permissions": ["storage"],
   "content_security_policy": {
-    "extension_pages": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'"
+    "extension_pages": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.github.com; base-uri 'self'; form-action 'self'; object-src 'none'"
   }
 }

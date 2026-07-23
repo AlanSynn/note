@@ -18,12 +18,13 @@ import { fileURLToPath } from "node:url";
 const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
 
 // The web index.html CSP <meta> allows the Cloudflare analytics beacon
-// (https://static.cloudflareinsights.com). An extension should not phone home,
-// and extension pages ignore <meta> CSP anyway (the manifest CSP governs) — but
-// rewrite the meta to a remote-free policy so the artifact is honest if it is
-// ever served as a plain page.
+// (https://static.cloudflareinsights.com), which an extension must not load.
+// Extension pages ignore <meta> CSP anyway (the manifest CSP governs) — but
+// rewrite the meta to the extension's real policy so the artifact is honest if
+// it is ever served as a plain page. The only remote host allowed is
+// https://api.github.com, used solely for user-initiated Scratchpad Gist sync.
 const EXT_CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none';";
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.github.com; base-uri 'self'; form-action 'self'; object-src 'none';";
 
 function cleanExtCsp() {
   return {

@@ -1,11 +1,12 @@
-import { Button, SegmentedControl } from "@alansynn/design";
-import { Save, Pencil, SplitSquareHorizontal, BookOpen } from "lucide-react";
+import { Button, SegmentedControl, IconButton } from "@alansynn/design";
+import { Save, Pencil, SplitSquareHorizontal, BookOpen, RefreshCw } from "lucide-react";
 import { useVault } from "../vault.jsx";
 import { basenameOf } from "../lib/paths.mjs";
 
 export default function Topbar() {
   const v = useVault();
   const hasFile = !!v.activePath;
+  const syncing = v.syncStatus === "syncing";
 
   return (
     <header className="flex items-center gap-3 border-b border-border bg-surface px-4 py-2.5">
@@ -45,6 +46,18 @@ export default function Topbar() {
       >
         <Save size={15} /> Save
       </Button>
+
+      {v.mode === "scratch" && (
+        <IconButton
+          variant="secondary"
+          size="sm"
+          onClick={() => v.setSyncOpen(true)}
+          title="Sync Scratchpad across devices"
+          aria-label="Sync Scratchpad"
+        >
+          <RefreshCw size={15} className={syncing ? "animate-spin" : ""} />
+        </IconButton>
+      )}
     </header>
   );
 }
