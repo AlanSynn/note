@@ -4,6 +4,7 @@ import Topbar from "./components/Topbar.jsx";
 import EditorPane from "./components/EditorPane.jsx";
 import Statusbar from "./components/Statusbar.jsx";
 import VaultDialog from "./components/VaultDialog.jsx";
+import SyncDialog from "./components/SyncDialog.jsx";
 import PromptDialog from "./components/PromptDialog.jsx";
 import CommandPalette from "./components/CommandPalette.jsx";
 
@@ -29,6 +30,7 @@ export default function App() {
     <VaultProvider>
       <Shell />
       <VaultDialog />
+      <SyncDialog />
       <PromptDialog />
       <CommandPalette />
     </VaultProvider>

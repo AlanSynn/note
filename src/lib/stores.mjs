@@ -20,14 +20,17 @@ export const scratchpad = (() => {
   function introMd() {
     return `# Scratchpad
 
-Quick notes saved **in this browser only** (they do not sync across devices).
+Quick notes saved **in this browser**. Want them on other devices? Open **Sync**
+(the ⟳ icon top-right) to sync via a GitHub Gist, or — in the extension — via your
+Chrome account.
 
-Use this on a shared machine, then move your notes into your real vault:
+On a shared machine, move your notes into your real vault:
 
 - **Export notes** downloads every note as a .md file, or
 - **Copy to folder...** writes them straight into a vault folder you pick.
 
-These notes live in localStorage; click **Clear data** (footer) to wipe everything before you walk away.`;
+These notes live in localStorage; click **Clear data** (footer) to wipe everything
+(including sync tokens) before you walk away.`;
   }
 
   function normalize(rel) {
@@ -67,6 +70,9 @@ These notes live in localStorage; click **Clear data** (footer) to wipe everythi
   function save(data) {
     try {
       localStorage.setItem(KEY, JSON.stringify(data));
+      // Notify the sync layer that the Scratchpad changed (it schedules a debounced
+      // sync). The provider ignores this while applying remote changes itself.
+      if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("note:scratch-change"));
     } catch {}
   }
   function ensureSeed() {
