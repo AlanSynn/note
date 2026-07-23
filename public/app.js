@@ -735,7 +735,7 @@ async function copyScratchToFolder() {
 
 async function clearAllLocalData() {
   const ok = confirm(
-    "Clear ALL data stored by Browsidian in this browser?\n\n" +
+    "Clear ALL data stored by note in this browser?\n\n" +
       "This removes your Scratchpad notes, any saved vault folder link, theme, and tokens. This cannot be undone."
   );
   if (!ok) return;
@@ -790,7 +790,7 @@ async function openDropboxVault() {
     return;
   }
 
-  const PROD_ORIGIN = "https://browsidian.app.lamouche.fr";
+  const PROD_ORIGIN = "https://alansynn.com";
   const isProdOrigin = window.location.origin === PROD_ORIGIN;
   const usingFallbackRedirect = !cfg.redirectUri;
 

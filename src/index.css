@@ -7,13 +7,19 @@
    generated and the components render unstyled / mis-positioned. */
 @source "../node_modules/@alansynn/design";
 
-/* Native Motus tokens are used as-is (electric-violet primary #7c5cf6, cool
-   slate neutrals). Light is the default theme; dark remains available via the
-   toggle. One tweak: Motus's light page bg is a faint violet (#fbfaff); Browsidian
-   overrides it to a neutral #f8f8f8 so pure-white surfaces read as panels. Only
-   --bg is touched — surfaces, borders and primary stay Motus-native. */
+/* Native Motus tokens are used as-is (electric-violet primary #7c5cf6). Light is
+   the default theme; dark remains available via the toggle. Motus's light neutrals
+   are lavender-tinted; note overrides them to neutral grays so the sidebar and
+   secondary backgrounds read as a clean white tone (~#f8f8f8) instead of violet.
+   Pure-white --surface (panels / editor paper / modals) and the violet primary +
+   accents stay Motus-native. */
 [data-theme="light"] {
-  --bg: #f8f8f8;
+  --bg: #f8f8f8;            /* page */
+  --bg-soft: #f8f8f8;       /* sidebar / chrome — was lavender #f4f2fc */
+  --surface-2: #f1f1f1;     /* secondary buttons, table header — was #f5f3fc */
+  --surface-3: #ebebeb;     /* inline-code bg — was #eeeaf8 */
+  --border: #e5e5e5;        /* was lavender #e7e2f3 */
+  --border-subtle: #eeeeee; /* was lavender #f0edf9 */
 }
 
 /* ----------------------------- base ----------------------------- */

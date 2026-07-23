@@ -1,14 +1,14 @@
 <p align="center">
-  <img src="img/browsidian.png" alt="Browsidian" width="96" />
+  <img src="img/note.svg" alt="note" width="96" />
 </p>
 
-# Browsidian
+# note
 
-Brosidian is a browser app to browse and edit an Obsidian vault directly in your browser — no install, no backend. It ships as a static site (hostable on **GitHub Pages**).
+note is a browser app to browse and edit an Obsidian vault directly in your browser — no install, no backend. It ships as a static site (hostable on **GitHub Pages**).
 
 > **Two codebases live in this repo.**
 > - **`public/`** — the original zero-dependency, no-build app. This is what is **currently deployed** to GitHub Pages.
-> - **`src/` + Vite** — the **v2 React rewrite** (branch `features/react-rewrite`): React 19 + Vite + Tailwind v4 + [`@alansynn/design`](https://www.npmjs.com/package/@alansynn/design) ("Motus"), using Motus's native identity (electric-violet `#7c5cf6` primary) with **light as the default theme**. It builds to `dist/` and is **not yet cut over** to the live deploy. Run it locally with `npm run dev`.
+> - **`src/` + Vite** — the **v2 React app**: React 19 + Vite + Tailwind v4 + [`@alansynn/design`](https://www.npmjs.com/package/@alansynn/design) ("Motus"), using Motus's native identity (electric-violet `#7c5cf6` primary) with **light as the default theme**. It builds to `dist/` and is **not yet cut over** to the live deploy. Run it locally with `npm run dev`.
 
 ![Screenshot](img/screenshot.png)
 
@@ -85,8 +85,9 @@ npm test           # security tests for the Markdown renderer (src/lib/markdown.
   Topbar, Statusbar, VaultDialog, CommandPalette.
 - `src/index.css` — Tailwind v4 + Motus tokens used natively (electric-violet
   `#7c5cf6` primary); **light theme is the default**, dark available via toggle.
-  One override: Motus's light page bg (`#fbfaff`, faint violet) is set to a neutral
-  `#f8f8f8` so pure-white surfaces read as panels.
+  Light neutrals are overridden to neutral grays (page + sidebar `#f8f8f8`, neutral
+  borders) instead of Motus's lavender tints, so chrome reads as a clean white tone;
+  pure-white surfaces and the violet primary/accents stay Motus-native.
 - `index.html` (repo root) — Vite entry + the strict CSP `<meta>`.
 - `app-static/` — Vite `publicDir` (favicon). Kept separate from `public/` so
   the legacy deploy is never touched by the build.
@@ -137,10 +138,13 @@ On the static deployment:
 - A strict CSP is set via a `<meta>` tag (`script-src 'self'`, `connect-src 'self'`, …)
   since GitHub Pages cannot set HTTP headers.
 
-A separate hosted instance (Browser + Scratchpad) is also available at
-<https://browsidian.app.lamouche.fr/>.
+A hosted instance (Browser + Scratchpad modes) is live at
+<https://alansynn.com/note/>.
 
 ## Getting started
+
+> The modes below describe the **legacy `public/` app** (the current deploy, which
+> supports all four). The **v2 React app** is Browser + Scratchpad only.
 
 ### Server mode (recommended for full Obsidian vault access)
 
@@ -249,6 +253,9 @@ git rebase origin/main
 
 ## UI behavior
 
+> Describes the **legacy `public/` app**. The **v2 React app** opens notes in an
+> editor + preview split by default (toggle via topbar / `⌘K`).
+
 - **Preview vs Edit**
   - When a file is opened, the app shows an HTML preview.
   - Click the preview to switch to Markdown editing.
@@ -283,7 +290,7 @@ The preview is intentionally simple (no external dependencies). It supports:
 - Blockquotes
 - Horizontal rules
 - Links: `[label](https://example.com)`
-- Images: `![alt](/img/browsidian.png)`
+- Images: `![alt](/img/note.svg)`
 - Tables (header + separator row)
 - Obsidian wikilinks: `[[Note]]`, `[[Note|Alias]]`
 
