@@ -151,10 +151,10 @@ const chromeSync = (() => {
   // showed ok while nothing was written. Now it rejects and the user sees error.
   function pget(keys) {
     return new Promise((resolve, reject) =>
-      chrome.storage.sync.get(keys, () => {
+      chrome.storage.sync.get(keys, (result) => {
         const e = lastErr();
         if (e) reject(new Error(e.message));
-        else resolve();
+        else resolve(result);
       })
     );
   }
