@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createBackend, handleStore, scratchpad } from "./lib/stores.mjs";
 import { basenameOf, parentDirOf, normalizeDir, joinPath, stripMdExtension } from "./lib/paths.mjs";
+import { IS_EXTENSION, HOSTED_APP_URL } from "./lib/env.mjs";
 
 const AUTOSAVE_DELAY_MS = 1200;
 
@@ -56,6 +57,13 @@ export function VaultProvider({ children }) {
 
   // ---- restore a previously-picked Browser vault on load ----
   useEffect(() => {
+    if (IS_EXTENSION) {
+      // New-tab extension: land straight on the Scratchpad. There is no Browser
+      // handle to restore, and the FS-Access directory picker is unreliable from
+      // chrome-extension:// pages, so don't attempt local-vault restore here.
+      openScratchpad();
+      return;
+    }
     (async () => {
       try {
         const handle = await handleStore.get();
@@ -186,6 +194,13 @@ export function VaultProvider({ children }) {
   const openBrowser = useCallback(
     async (handle, { skipPicker } = {}) => {
       if (!skipPicker && !handle) {
+        if (IS_EXTENSION) {
+          // The folder picker is unreliable from chrome-extension:// pages (it
+          // can hang). Hand local-vault editing off to the hosted web app.
+          flash("Local vault editing runs in the web app — opening it in a new tab.");
+          window.open(HOSTED_APP_URL, "_blank", "noopener");
+          return;
+        }
         try {
           handle = await window.showDirectoryPicker({ id: "browsidian-vault", mode: "readwrite" });
         } catch {

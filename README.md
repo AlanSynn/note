@@ -7,8 +7,8 @@
 note is a browser app to browse and edit an Obsidian vault directly in your browser — no install, no backend. It ships as a static site (hostable on **GitHub Pages**).
 
 > **Two codebases live in this repo.**
-> - **`public/`** — the original zero-dependency, no-build app. This is what is **currently deployed** to GitHub Pages.
-> - **`src/` + Vite** — the **v2 React app**: React 19 + Vite + Tailwind v4 + [`@alansynn/design`](https://www.npmjs.com/package/@alansynn/design) ("Motus"), using Motus's native identity (electric-violet `#7c5cf6` primary) with **light as the default theme**. It builds to `dist/` and **is the live deploy** (the workflow builds `dist/` on push to `main`). Run it locally with `npm run dev`.
+> - **`public/`** — the original zero-dependency, no-build app. **Legacy fallback only** — it is *not* deployed.
+> - **`src/` + Vite** — the **v2 React app**: React 19 + Vite + Tailwind v4 + [`@alansynn/design`](https://www.npmjs.com/package/@alansynn/design) ("Motus"), using Motus's native identity (electric-violet `#7c5cf6` primary) with **light as the default theme**. It builds to `dist/` and **is the live deploy** (the workflow builds `dist/` on push to `main`). The same `src/` also builds to a **Chrome extension** (`extension/`). Run it locally with `npm run dev`.
 
 ![Screenshot](img/screenshot.png)
 
@@ -66,7 +66,9 @@ rebuilt on React + the Motus design system.
 ```bash
 npm install        # one-time: React, Vite, Tailwind v4, @alansynn/design
 npm run dev        # dev server at http://localhost:5174
-npm run build      # production build → dist/
+npm run build      # production build → dist/  (web deploy)
+npm run build:ext  # production build → extension/  (Chrome extension)
+npm run build:all  # both dist/ and extension/
 npm run preview    # serve the built dist/ locally
 npm test           # security tests for the Markdown renderer (src/lib/markdown.mjs)
 ```
@@ -79,8 +81,13 @@ npm test           # security tests for the Markdown renderer (src/lib/markdown.
   **Browser** (File System Access API), the IndexedDB handle store, and a
   uniform backend facade.
 - `src/lib/paths.mjs` — pure path helpers shared by every backend.
+- `src/lib/env.mjs` — runtime context flags: `IS_EXTENSION`
+  (`location.protocol === "chrome-extension:"`) and `HOSTED_APP_URL`. Enables a
+  single bundle to serve both the web app and the Chrome extension with no build
+  flag for app logic.
 - `src/vault.jsx` — the vault state/provider (tree, open file, autosave,
-  image handling, theme, `⌘K`/`Ctrl+S` hotkeys).
+  image handling, theme, `⌘K`/`Ctrl+S` hotkeys; extension branches auto-open the
+  Scratchpad on new tab and route Browser mode to the hosted web app).
 - `src/components/*` — Sidebar, FileTree, EditorPane (edit / split / read),
   Topbar, Statusbar, VaultDialog, CommandPalette.
 - `src/index.css` — Tailwind v4 + Motus tokens used natively (electric-violet
@@ -89,8 +96,12 @@ npm test           # security tests for the Markdown renderer (src/lib/markdown.
   borders) instead of Motus's lavender tints, so chrome reads as a clean white tone;
   pure-white surfaces and the violet primary/accents stay Motus-native.
 - `index.html` (repo root) — Vite entry + the strict CSP `<meta>`.
-- `app-static/` — Vite `publicDir` (favicon). Kept separate from `public/` so
-  the legacy deploy is never touched by the build.
+- `app-static/` — Vite `publicDir` (favicon) for the web build. Kept separate
+  from `public/` so the legacy deploy is never touched by the build.
+- `vite.config.ext.mjs` + `app-static-ext/` — the **extension build** (separate
+  Vite config + its own `publicDir`). `app-static-ext/manifest.json` is the MV3
+  manifest and `app-static-ext/icon{16,48,128}.png` the required PNG icons. Builds
+  to gitignored `extension/`; never touches `dist/`.
 
 ### Notes
 
@@ -148,6 +159,63 @@ On the static deployment:
 
 A hosted instance (Browser + Scratchpad modes) is live at
 <https://alansynn.com/note/>.
+
+## Chrome extension (new-tab notes)
+
+The same React app also ships as a **Manifest V3 Chrome extension** that overrides
+the new-tab page — every new tab opens straight onto the **Scratchpad** for quick
+notes that live in that browser. Think of it as `tab-notes`-style new-tab notes,
+backed by the same XSS-safe Markdown engine as the web app.
+
+### Build
+
+```bash
+npm run build:ext   # → extension/  (index.html + assets + manifest.json + PNG icons)
+npm run build:all   # both: web dist/ and extension/
+```
+
+`extension/` is the loadable unpacked extension; it is gitignored (build output).
+The manifest version is **stamped from `package.json`** during the build
+(`app-static-ext/manifest.json` holds a `0.0.0` placeholder on purpose — always
+build, never load `app-static-ext/` directly).
+
+### Install (Load unpacked)
+
+1. Run `npm run build:ext`.
+2. Open `chrome://extensions`.
+3. Enable **Developer mode** (top-right).
+4. Click **Load unpacked** → select the repo's `extension/` folder.
+5. Open a new tab → the Scratchpad loads. Create/open notes; they persist in the
+   extension's own storage.
+
+### Behavior & limitations
+
+- **New tab = Scratchpad.** Auto-opens the Scratchpad; notes are stored in the
+  extension's origin (`chrome-extension://<id>`) `localStorage`/`IndexedDB`.
+- **Local-vault editing routes to the web app.** The File System Access directory
+  picker is unreliable from `chrome-extension://` pages (a known Chromium issue),
+  so Browser mode hands off to the hosted web app at <https://alansynn.com/note/>
+  via `window.open(..., "noopener")` — it never reaches back into the extension.
+- **Single bundle, two contexts.** Runtime detection (`location.protocol ===
+  "chrome-extension:"`) decides behavior — no separate app-logic build flag, so
+  the extension ships exactly the same XSS-safe code as the web app.
+- **Chrome/Edge/Brave only.** The manifest uses `chrome_url_overrides`
+  (Chromium-specific); Firefox (`moz-extension:`) is out of scope.
+
+### Extension CSP
+
+Extension pages ignore the `<meta>` CSP — the **manifest**
+`content_security_policy.extension_pages` governs, and it is strict:
+
+```
+default-src 'self'; script-src 'self';
+style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:;
+connect-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'
+```
+
+`script-src 'self'` (no `unsafe-inline`/`unsafe-eval`, no remote hosts) — the
+extension loads no remote code and phones home to nothing. The Cloudflare
+analytics beacon allowed by the web build is scrubbed from the extension artifact.
 
 ## Getting started
 
@@ -322,6 +390,12 @@ Notes:
 - **Scratchpad notes are per-browser, per-origin** (`localStorage`/`IndexedDB`): they do
   **not** sync across machines via your browser account. Treat the Scratchpad as temporary;
   use **Clear data** (footer) on shared machines.
+- **Chrome extension** reuses the exact same XSS-safe bundle as the web app (no new
+  render sinks); the manifest CSP `extension_pages` is `default-src 'self';
+  script-src 'self'` (no inline/eval/remote) and declares **no permissions** and **no
+  host permissions** — it only overrides the new tab. Local-vault editing is handed off
+  to the web app via `window.open(..., "noopener")` (the FS-Access picker is unreliable
+  on `chrome-extension://` pages). See [Chrome extension](#chrome-extension-new-tab-notes).
 
 ## Troubleshooting
 
