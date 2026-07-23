@@ -658,11 +658,27 @@ export function VaultProvider({ children }) {
       setSyncStatus("syncing");
       setSyncError("");
       try {
-        const valid = await gistTokenLooksValid(t);
-        if (!valid) {
+        // Gists need a CLASSIC token (ghp_…) with the `gist` scope. Fine-grained
+        // tokens (github_pat_…) cannot access the Gists API at all — catch it
+        // before hitting the network for a clear message.
+        if (t.startsWith("github_pat_")) {
           setSyncStatus("error");
-          setSyncError("GitHub rejected the token.");
-          flash("GitHub rejected the token.");
+          const msg = "Fine-grained tokens (github_pat_…) can’t access Gists. Use a classic token (ghp_…) with the gist scope.";
+          setSyncError(msg);
+          flash(msg);
+          return false;
+        }
+        const probe = await gistTokenLooksValid(t);
+        if (!probe.ok) {
+          setSyncStatus("error");
+          const msg =
+            probe.status === 403
+              ? "GitHub rejected the token (403). Use a classic token with the gist scope."
+              : probe.status === 401
+                ? "GitHub rejected the token (401) — invalid or expired."
+                : `GitHub rejected the token (HTTP ${probe.status}).`;
+          setSyncError(msg);
+          flash(msg);
           return false;
         }
         const s = getSettings();
