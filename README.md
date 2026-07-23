@@ -244,16 +244,17 @@ Two transports, both can be on at once:
 
 ### Setting up Gist sync
 
-1. On GitHub → **Settings → Developer settings → Personal access tokens → Fine-grained tokens →
-   Generate new token**.
-2. Under **Account permissions**, grant **Gists → Read and write** (no other scopes needed).
-3. Copy the token (`github_pat_…`) and paste it into the Sync dialog → **Connect**.
+1. On GitHub → **Settings → Developer settings → Personal access tokens → Tokens (classic) →
+   Generate new token (classic)**.
+2. Tick the **`gist`** scope (that's all that's needed). Note: **fine-grained tokens cannot
+   access the Gists API** — you must use a *classic* token (`ghp_…`).
+3. Copy the token (`ghp_…`) and paste it into the Sync dialog → **Connect**.
 4. The app validates the token against the GitHub API, then creates (or reuses) a private
    Gist named `note-scratchpad.json`. Its id is remembered so later syncs update the same Gist.
 
 The token is **yours**, stored **only in this browser's `localStorage`**, and used solely to
 call `https://api.github.com`. It never leaves your device except in that authenticated call.
-Use a gist-scoped token; revoke it any time from GitHub (the app forgets it when you
+Use a classic gist-scoped token; revoke it any time from GitHub (the app forgets it when you
 **Disconnect** or **Clear data**).
 
 ### How syncing works
@@ -449,12 +450,13 @@ Notes:
   automatic. Treat the Scratchpad as temporary on a shared machine; use **Clear data**
   (footer) before walking away.
 - **Cross-device sync is token/account-bound, not server-backed.** Gist sync stores notes
-  in a **private** Gist under **your** GitHub account, authenticated by a **gist-scoped**
-  fine-grained PAT that lives only in this browser's `localStorage`; the app calls
-  `https://api.github.com` directly with it. The CSP keeps `script-src 'self'` strict, so an
-  injected script still cannot exfiltrate the token (it is not reachable from the renderer).
-  Chrome-account sync rides `chrome.storage.sync` (no token). **Clear data** wipes the
-  stored token, sync state, and the local `chrome.storage.sync` copy.
+  in a **private** Gist under **your** GitHub account, authenticated by a **classic** PAT
+  carrying the **`gist`** scope (fine-grained tokens can't access Gists) that lives only in
+  this browser's `localStorage`; the app calls `https://api.github.com` directly with it. The
+  CSP keeps `script-src 'self'` strict, so an injected script still cannot exfiltrate the
+  token (it is not reachable from the renderer). Chrome-account sync rides
+  `chrome.storage.sync` (no token). **Clear data** wipes the stored token, sync state, and
+  the local `chrome.storage.sync` copy.
 - **Chrome extension** reuses the exact same XSS-safe bundle as the web app (no new
   render sinks); the manifest CSP `extension_pages` is `default-src 'self';
   script-src 'self'` (no inline/eval/remote), with `connect-src 'self'

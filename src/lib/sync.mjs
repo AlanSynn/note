@@ -108,9 +108,11 @@ async function gistPush(token, gistId, payload) {
 }
 
 // Light validation: does this token authenticate against the Gist API?
+// Returns { ok, status } so the caller can show a useful message (403 ⇒ wrong
+// token type / missing gist scope; 401 ⇒ bad/expired token).
 export async function gistTokenLooksValid(token) {
   const res = await fetch(`${GIST_API}?per_page=1`, { headers: gistHeaders(token) });
-  return res.ok; // 401/403/4xx → false
+  return { ok: res.ok, status: res.status };
 }
 
 class SyncAuthError extends Error {
