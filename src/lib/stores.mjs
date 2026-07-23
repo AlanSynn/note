@@ -4,7 +4,7 @@
 // cannot provide.
 //
 // Every backend exposes the same shape so the UI never branches on mode:
-//   { listDir, readFile, writeFile, mkdir, deleteFile, moveFile, pathExists?, allFiles?, clear? }
+//   { listDir, readFile, writeFile, mkdir, deleteFile, deleteFolder, moveFile, moveDir, pathExists?, allFiles?, clear? }
 
 import { joinPath, splitPath, normalizeDir, shouldIgnoreName } from "./paths.mjs";
 
@@ -111,6 +111,16 @@ These notes live in localStorage; click **Clear data** (footer) to wipe everythi
     }
     save(data);
   }
+  // Ensure ancestor dirs exist ON a given data object (no re-seed / save), so the
+  // caller's single save() isn't clobbered by mkdir's separate ensureSeed+save.
+  function ensureAncestors(data, dirRel) {
+    const parts = split(normalize(dirRel));
+    let cur = "";
+    for (const part of parts) {
+      cur = cur ? `${cur}/${part}` : part;
+      data.dirs[cur] = true;
+    }
+  }
   function listDir(dirRel) {
     const data = ensureSeed();
     const d = normalize(dirRel);
@@ -143,7 +153,7 @@ These notes live in localStorage; click **Clear data** (footer) to wipe everythi
     const data = ensureSeed();
     const p = normalize(fileRel);
     if (!p) throw new Error("Invalid file path");
-    mkdir(parentDir(p));
+    ensureAncestors(data, parentDir(p));
     data.files[p] = (content ?? "").toString();
     save(data);
   }
@@ -162,7 +172,7 @@ These notes live in localStorage; click **Clear data** (footer) to wipe everythi
     if (!from || !to) throw new Error("Invalid path");
     if (!(from in data.files)) throw new Error("File not found");
     if (to in data.files) throw new Error("Destination already exists");
-    mkdir(parentDir(to));
+    ensureAncestors(data, parentDir(to));
     data.files[to] = data.files[from];
     delete data.files[from];
     save(data);
@@ -179,13 +189,53 @@ These notes live in localStorage; click **Clear data** (footer) to wipe everythi
       .filter((p) => typeof data.files[p] === "string")
       .map((p) => ({ path: p, content: data.files[p] }));
   }
+  function deleteFolder(dirRel) {
+    const data = ensureSeed();
+    const d = normalize(dirRel);
+    if (!d) throw new Error("Cannot delete the vault root");
+    if (!(d in (data.dirs || {}))) throw new Error("Folder not found");
+    const prefix = d + "/";
+    // purge contained files, the folder, and all descendant folders
+    for (const p of Object.keys(data.files || {})) if (p.startsWith(prefix)) delete data.files[p];
+    for (const p of Object.keys(data.dirs || {})) if (p === d || p.startsWith(prefix)) delete data.dirs[p];
+    save(data);
+  }
+  function moveDir(fromDirRel, toDirRel) {
+    const data = ensureSeed();
+    const from = normalize(fromDirRel);
+    const to = normalize(toDirRel);
+    if (!from || !to) throw new Error("Invalid path");
+    if (!(from in (data.dirs || {}))) throw new Error("Folder not found");
+    if (to === from || to.startsWith(from + "/")) throw new Error("Cannot move a folder into itself");
+    if (to in (data.dirs || {}) || to in (data.files || {})) throw new Error("Destination already exists");
+    ensureAncestors(data, parentDir(to)); // ensure ancestors of the destination exist
+    const fromPrefix = from + "/";
+    // re-key the folder + every descendant folder
+    for (const p of Object.keys(data.dirs || {})) {
+      if (p === from || p.startsWith(fromPrefix)) {
+        const rest = p === from ? "" : p.slice(fromPrefix.length);
+        const np = rest ? `${to}/${rest}` : to;
+        data.dirs[np] = true;
+        delete data.dirs[p];
+      }
+    }
+    // re-key every contained file
+    for (const p of Object.keys(data.files || {})) {
+      if (p.startsWith(fromPrefix)) {
+        const np = `${to}/${p.slice(fromPrefix.length)}`;
+        data.files[np] = data.files[p];
+        delete data.files[p];
+      }
+    }
+    save(data);
+  }
   function clear() {
     try {
       localStorage.removeItem(KEY);
     } catch {}
   }
 
-  return { listDir, readFile, writeFile, mkdir, deleteFile, moveFile, clear, allFiles, exists };
+  return { listDir, readFile, writeFile, mkdir, deleteFile, deleteFolder, moveFile, moveDir, clear, allFiles, exists };
 })();
 
 /* ===================== IndexedDB handle store =====================
@@ -316,6 +366,45 @@ export const browser = {
     const dir = await getDirHandleByPath(rootHandle, parent, { create: false });
     await dir.removeEntry(name);
   },
+  async deleteFolder(rootHandle, dirRel) {
+    const parts = splitPath(dirRel);
+    const name = parts.pop();
+    if (!name) throw new Error("Cannot delete the vault root");
+    const parent = parts.length ? parts.join("/") : "";
+    const dir = await getDirHandleByPath(rootHandle, parent, { create: false });
+    await dir.removeEntry(name, { recursive: true });
+  },
+  // FS Access has no atomic directory move → recursive copy then delete.
+  async moveDir(rootHandle, fromDirRel, toDirRel) {
+    if (await this.pathExists(rootHandle, toDirRel)) throw new Error("Destination already exists");
+    const fromParts = splitPath(fromDirRel);
+    const fromName = fromParts.pop();
+    if (!fromName) throw new Error("Cannot move the vault root");
+    const fromParent = fromParts.length ? fromParts.join("/") : "";
+    const fromParentHandle = await getDirHandleByPath(rootHandle, fromParent, { create: false });
+    const fromHandle = await fromParentHandle.getDirectoryHandle(fromName, { create: false });
+    const toParts = splitPath(toDirRel);
+    const toName = toParts.pop();
+    const toParent = toParts.length ? toParts.join("/") : "";
+    const toParentHandle = await getDirHandleByPath(rootHandle, toParent, { create: true });
+    const copyTree = async (srcHandle, destParentHandle, name) => {
+      const destHandle = await destParentHandle.getDirectoryHandle(name, { create: true });
+      for await (const [childName, childHandle] of srcHandle.entries()) {
+        if (shouldIgnoreName(childName)) continue;
+        if (childHandle.kind === "directory") {
+          await copyTree(childHandle, destHandle, childName);
+        } else {
+          const file = await childHandle.getFile();
+          const out = await destHandle.getFileHandle(childName, { create: true });
+          const w = await out.createWritable();
+          await w.write(file);
+          await w.close();
+        }
+      }
+    };
+    await copyTree(fromHandle, toParentHandle, toName);
+    await fromParentHandle.removeEntry(fromName, { recursive: true });
+  },
   async pathExists(rootHandle, relPath) {
     try {
       const parts = splitPath(relPath);
@@ -358,7 +447,9 @@ export function createBackend(mode, rootHandle) {
       writeBlob: () => Promise.reject(new Error("The Scratchpad cannot store images.")),
       mkdir: (d) => Promise.resolve(scratchpad.mkdir(d)),
       deleteFile: (f) => Promise.resolve(scratchpad.deleteFile(f)),
+      deleteFolder: (d) => Promise.resolve(scratchpad.deleteFolder(d)),
       moveFile: (f, t) => Promise.resolve(scratchpad.moveFile(f, t)),
+      moveDir: (f, t) => Promise.resolve(scratchpad.moveDir(f, t)),
       pathExists: (f) => Promise.resolve(scratchpad.exists(f)),
       allFiles: () => Promise.resolve(scratchpad.allFiles()),
       clear: () => scratchpad.clear(),
@@ -374,7 +465,9 @@ export function createBackend(mode, rootHandle) {
       writeBlob: (f, b) => browser.writeBlob(rootHandle, f, b),
       mkdir: (d) => browser.mkdir(rootHandle, d),
       deleteFile: (f) => browser.deleteFile(rootHandle, f),
+      deleteFolder: (d) => browser.deleteFolder(rootHandle, d),
       moveFile: (f, t) => browser.moveFile(rootHandle, f, t),
+      moveDir: (f, t) => browser.moveDir(rootHandle, f, t),
       pathExists: (f) => browser.pathExists(rootHandle, f),
     };
   }
