@@ -8,9 +8,13 @@
 @source "../node_modules/@alansynn/design";
 
 /* Native Motus tokens are used as-is (electric-violet primary #7c5cf6, cool
-   slate neutrals). No semantic overrides — light is the default theme, dark
-   remains available via the toggle. Only base layout + markdown prose are
-   styled below. */
+   slate neutrals). Light is the default theme; dark remains available via the
+   toggle. One tweak: Motus's light page bg is a faint violet (#fbfaff); Browsidian
+   overrides it to a neutral #f8f8f8 so pure-white surfaces read as panels. Only
+   --bg is touched — surfaces, borders and primary stay Motus-native. */
+[data-theme="light"] {
+  --bg: #f8f8f8;
+}
 
 /* ----------------------------- base ----------------------------- */
 html,

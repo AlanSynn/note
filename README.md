@@ -85,6 +85,8 @@ npm test           # security tests for the Markdown renderer (src/lib/markdown.
   Topbar, Statusbar, VaultDialog, CommandPalette.
 - `src/index.css` — Tailwind v4 + Motus tokens used natively (electric-violet
   `#7c5cf6` primary); **light theme is the default**, dark available via toggle.
+  One override: Motus's light page bg (`#fbfaff`, faint violet) is set to a neutral
+  `#f8f8f8` so pure-white surfaces read as panels.
 - `index.html` (repo root) — Vite entry + the strict CSP `<meta>`.
 - `app-static/` — Vite `publicDir` (favicon). Kept separate from `public/` so
   the legacy deploy is never touched by the build.
