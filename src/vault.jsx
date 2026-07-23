@@ -32,7 +32,7 @@ export function VaultProvider({ children }) {
   const [filter, setFilter] = useState("");
   const [selectedDir, setSelectedDir] = useState("");
   const [view, setView] = useState("split"); // 'edit' | 'split' | 'read'
-  const [theme, setTheme] = useState(() => localStorage.getItem("theme") || "dark");
+  const [theme, setTheme] = useState(() => localStorage.getItem("theme") || "light");
   const [status, setStatus] = useState("Ready.");
   const [paletteOpen, setPaletteOpen] = useState(false);
 

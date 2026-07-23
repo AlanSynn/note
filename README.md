@@ -8,7 +8,7 @@ Brosidian is a browser app to browse and edit an Obsidian vault directly in your
 
 > **Two codebases live in this repo.**
 > - **`public/`** — the original zero-dependency, no-build app. This is what is **currently deployed** to GitHub Pages.
-> - **`src/` + Vite** — the **v2 React rewrite** (branch `features/react-rewrite`): React 19 + Vite + Tailwind v4 + [`@alansynn/design`](https://www.npmjs.com/package/@alansynn/design) ("Motus"), re-themed to Browsidian's dark-slate + green identity. It builds to `dist/` and is **not yet cut over** to the live deploy. Run it locally with `npm run dev`.
+> - **`src/` + Vite** — the **v2 React rewrite** (branch `features/react-rewrite`): React 19 + Vite + Tailwind v4 + [`@alansynn/design`](https://www.npmjs.com/package/@alansynn/design) ("Motus"), using Motus's native identity (electric-violet `#7c5cf6` primary) with **light as the default theme**. It builds to `dist/` and is **not yet cut over** to the live deploy. Run it locally with `npm run dev`.
 
 ![Screenshot](img/screenshot.png)
 
@@ -83,8 +83,8 @@ npm test           # security tests for the Markdown renderer (src/lib/markdown.
   image handling, theme, `⌘K`/`Ctrl+S` hotkeys).
 - `src/components/*` — Sidebar, FileTree, EditorPane (edit / split / read),
   Topbar, Statusbar, VaultDialog, CommandPalette.
-- `src/index.css` — Tailwind v4 + Motus tokens, overridden to Browsidian's
-  dark-slate (`#0b0e14`) + green (`#36d399`) palette.
+- `src/index.css` — Tailwind v4 + Motus tokens used natively (electric-violet
+  `#7c5cf6` primary); **light theme is the default**, dark available via toggle.
 - `index.html` (repo root) — Vite entry + the strict CSP `<meta>`.
 - `app-static/` — Vite `publicDir` (favicon). Kept separate from `public/` so
   the legacy deploy is never touched by the build.

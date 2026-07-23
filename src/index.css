@@ -7,73 +7,10 @@
    generated and the components render unstyled / mis-positioned. */
 @source "../node_modules/@alansynn/design";
 
-/* ==========================================================================
-   Browsidian identity — override Motus semantic tokens to the current
-   dark-slate + green palette (refine, not replace). Typography, radius,
-   motion and component structure stay Motus; only the colour meaning swaps.
-   Source order is after the imported tokens, so equal-specificity ties win.
-   ========================================================================== */
-
-:root,
-[data-theme="light"] {
-  --bg: #f7f8fc;
-  --bg-soft: #ffffff;
-  --bg-grain: #ffffff;
-  --surface: #ffffff;
-  --surface-2: #f3f5fb;
-  --surface-3: #e9edf6;
-  --elevated: #ffffff;
-
-  --text: #0b1220;
-  --text-soft: #3a4252;
-  --text-muted: #586174;
-  --text-faint: #8a93a5;
-  --text-inverse: #ffffff;
-
-  --border: #d6dbea;
-  --border-strong: #b9c1d6;
-  --border-subtle: #e7eaf3;
-
-  --primary: #169b6b;
-  --primary-hover: #138a5f;
-  --primary-active: #0f774f;
-  --primary-fg: #ffffff;
-  --primary-soft: rgba(22, 155, 107, 0.12);
-  --primary-ring: rgba(22, 155, 107, 0.4);
-
-  --iris: #5a45ff;
-  --danger: #d81b60;
-}
-
-[data-theme="dark"] {
-  --bg: #0b0e14;
-  --bg-soft: #0f1420;
-  --bg-grain: #0b0e14;
-  --surface: #0f1420;
-  --surface-2: #111a2c;
-  --surface-3: #16203a;
-  --elevated: #0f1420;
-
-  --text: #e7eaf0;
-  --text-soft: #c3ccda;
-  --text-muted: #9aa4b2;
-  --text-faint: #6b7585;
-  --text-inverse: #0b0e14;
-
-  --border: #1f2a3b;
-  --border-strong: #2a3a52;
-  --border-subtle: #161f2e;
-
-  --primary: #36d399;
-  --primary-hover: #2bc28a;
-  --primary-active: #25b07d;
-  --primary-fg: #062318;
-  --primary-soft: rgba(54, 211, 153, 0.12);
-  --primary-ring: rgba(54, 211, 153, 0.42);
-
-  --iris: #7c5cff;
-  --danger: #ff5c7a;
-}
+/* Native Motus tokens are used as-is (electric-violet primary #7c5cf6, cool
+   slate neutrals). No semantic overrides — light is the default theme, dark
+   remains available via the toggle. Only base layout + markdown prose are
+   styled below. */
 
 /* ----------------------------- base ----------------------------- */
 html,
