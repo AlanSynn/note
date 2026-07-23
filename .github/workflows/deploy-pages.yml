@@ -24,15 +24,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Stamp version into index.html
-        run: |
-          node -e "const fs=require('fs');const p=require('./package.json');let h=fs.readFileSync('public/index.html','utf8');h=h.split('__APP_VERSION__').join(p.version);fs.writeFileSync('public/index.html',h);console.log('stamped',p.version);"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run build
 
       - uses: actions/configure-pages@v5
 
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: public
+          path: dist
 
       - id: deploy
         uses: actions/deploy-pages@v4

@@ -8,7 +8,7 @@ note is a browser app to browse and edit an Obsidian vault directly in your brow
 
 > **Two codebases live in this repo.**
 > - **`public/`** — the original zero-dependency, no-build app. This is what is **currently deployed** to GitHub Pages.
-> - **`src/` + Vite** — the **v2 React app**: React 19 + Vite + Tailwind v4 + [`@alansynn/design`](https://www.npmjs.com/package/@alansynn/design) ("Motus"), using Motus's native identity (electric-violet `#7c5cf6` primary) with **light as the default theme**. It builds to `dist/` and is **not yet cut over** to the live deploy. Run it locally with `npm run dev`.
+> - **`src/` + Vite** — the **v2 React app**: React 19 + Vite + Tailwind v4 + [`@alansynn/design`](https://www.npmjs.com/package/@alansynn/design) ("Motus"), using Motus's native identity (electric-violet `#7c5cf6` primary) with **light as the default theme**. It builds to `dist/` and **is the live deploy** (the workflow builds `dist/` on push to `main`). Run it locally with `npm run dev`.
 
 ![Screenshot](img/screenshot.png)
 
@@ -121,21 +121,20 @@ npm test           # security tests for the Markdown renderer (src/lib/markdown.
 
 ## Deployment (GitHub Pages)
 
-The app ships as a static site in `public/`. On every push to `main`, the
-`.github/workflows/deploy-pages.yml` workflow publishes `public/` to GitHub Pages.
+The live site is the **v2 React app**. On every push to `main`, the
+`.github/workflows/deploy-pages.yml` workflow runs `npm ci` + `npm run build` and deploys
+`dist/` to GitHub Pages. The footer version is baked into the bundle from `package.json`
+via Vite `define` (`__APP_VERSION__`).
 
-> The v2 React app builds to `dist/`. Once it is reviewed and approved, the
-> workflow will be switched to build (`npm run build`) and upload `dist/`
-> instead of `public/`. Until then `public/` remains the live artifact and is
-> intentionally left untouched by the Vite build.
-The version shown in the footer is stamped into `public/index.html` (`__APP_VERSION__`)
-from `package.json` at deploy time.
+> The original zero-build app still lives in `public/` as a legacy fallback, but it is
+> **no longer deployed** — the Vite build never touches it (`app-static/` is the React
+> app's `publicDir`).
 
 One-time setup (repo **Settings → Pages → Source = "GitHub Actions"**), then the app
 lives at `https://<account>.github.io/<repo>/`.
 
-Because it is a subpath, all asset paths in `public/index.html` are **relative**
-(`./app.js`, `styles.css`, `img/...`), so it also works at an apex domain.
+Because it is a subpath, the Vite build uses `base: "./"` so all asset paths in `dist/`
+are relative, and the site works at both the subpath and an apex domain.
 
 On the static deployment:
 
