@@ -325,6 +325,115 @@ export function VaultProvider({ children }) {
     [backend, runConfirm, activePath, reloadTree, flash]
   );
 
+  // ---- move / rename / folder-delete (drag-move + double-click-rename + recursive delete) ----
+  const moveEntry = useCallback(
+    async (entry, destDir) => {
+      if (!backend) return;
+      const dest = normalizeDir(destDir);
+      const to = joinPath(dest, basenameOf(entry.path));
+      if (to === entry.path) {
+        flash("Already there.");
+        return;
+      }
+      if (entry.type === "dir" && to.startsWith(entry.path + "/")) {
+        flash("Can't move a folder into itself.");
+        return;
+      }
+      const ok = await runConfirm({
+        title: `Move ${entry.type}`,
+        body: `${entry.path}\n\n→ ${to}`,
+        okLabel: "Move",
+      });
+      if (!ok) return;
+      try {
+        if (entry.type === "dir") await backend.moveDir(entry.path, to);
+        else await backend.moveFile(entry.path, to);
+        // retarget the open note if it was the moved entry or lived inside it
+        if (activePath && (activePath === entry.path || activePath.startsWith(entry.path + "/"))) {
+          setActivePath(to + activePath.slice(entry.path.length));
+        }
+        if (entry.type === "dir") setExpanded((p) => new Set(p).add(dest));
+        await reloadTree();
+        flash("Moved.");
+      } catch (e) {
+        flash(`Move failed: ${e.message}`);
+      }
+    },
+    [backend, runConfirm, activePath, reloadTree, flash]
+  );
+
+  const rename = useCallback(
+    async (entry) => {
+      if (!backend) return;
+      const name = await runPrompt({
+        title: `Rename ${entry.type}`,
+        label: "New name",
+        defaultValue: entry.name,
+        okLabel: "Rename",
+      });
+      if (name === null) return;
+      const clean = name.trim().replaceAll("\\", "/");
+      if (!clean || clean === entry.name) return;
+      if (clean.includes("/")) {
+        flash("Name must not contain a slash.");
+        return;
+      }
+      if (entry.type === "file" && !clean.toLowerCase().endsWith(".md")) {
+        flash("File names must end in .md.");
+        return;
+      }
+      const parent = parentDirOf(entry.path);
+      const to = parent ? `${parent}/${clean}` : clean;
+      if (to === entry.path) return;
+      try {
+        if (entry.type === "dir") await backend.moveDir(entry.path, to);
+        else await backend.moveFile(entry.path, to);
+        if (activePath && (activePath === entry.path || activePath.startsWith(entry.path + "/"))) {
+          setActivePath(to + activePath.slice(entry.path.length));
+        }
+        await reloadTree();
+        flash("Renamed.");
+      } catch (e) {
+        flash(`Rename failed: ${e.message}`);
+      }
+    },
+    [backend, runPrompt, activePath, reloadTree, flash]
+  );
+
+  const deleteFolder = useCallback(
+    async (dirPath) => {
+      if (!backend) return;
+      const ok = await runConfirm({
+        title: "Delete folder",
+        body: `Delete ${basenameOf(dirPath)} and everything inside it? This cannot be undone.`,
+        okLabel: "Delete",
+        danger: true,
+      });
+      if (!ok) return;
+      try {
+        await backend.deleteFolder(dirPath);
+        const prefix = normalizeDir(dirPath);
+        if (activePath && (activePath === dirPath || activePath.startsWith(prefix + "/"))) {
+          setActivePath(null);
+          setActiveContent("");
+          setSavedContent("");
+        }
+        // collapse the deleted folder + any expanded descendants; clear selection if inside it
+        setExpanded((prev) => {
+          const next = new Set();
+          for (const d of prev) if (d !== prefix && !d.startsWith(prefix + "/")) next.add(d);
+          return next;
+        });
+        if (selectedDir === prefix || selectedDir.startsWith(prefix + "/")) setSelectedDir("");
+        await reloadTree();
+        flash("Deleted.");
+      } catch (e) {
+        flash(`Delete failed: ${e.message}`);
+      }
+    },
+    [backend, runConfirm, activePath, selectedDir, reloadTree, flash]
+  );
+
   // ---- wikilink resolution: open by note name (basename without .md) ----
   const openByWikilink = useCallback(
     async (target) => {
@@ -475,6 +584,9 @@ export function VaultProvider({ children }) {
     newFile,
     newFolder,
     deleteFile,
+    deleteFolder,
+    moveEntry,
+    rename,
     insertImage,
     resolveImageSrc,
     exportNotes,

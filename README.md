@@ -102,6 +102,15 @@ npm test           # security tests for the Markdown renderer (src/lib/markdown.
 - **Editor is the default.** Opening a note shows editor + preview side by side
   (split), not the old "preview first, click to edit" flow. Toggle via the
   topbar or `⌘K`.
+- **Tree interactions (v2).** The file tree is a keyboard-navigable ARIA tree:
+  ↑/↓ move focus, →/← expand-or-collapse (→ focuses the first child if already
+  open, ← jumps to the parent if closed), Enter opens a note or toggles a folder.
+  Drag a file **or folder** onto a folder to **move** it (move confirms the
+  destination first); drop on empty tree space moves into the selected folder.
+  Double-click a row or press **F2** to **rename**; the folder ✕ removes a folder
+  **recursively**. Moving/renaming a folder re-keys every note inside it and the
+  open note follows the moved entry. There is intentionally no within-folder
+  reordering (the legacy app never stored order either).
 - **Image paste** (Browser mode): paste an image into the editor → it is written
   to `attachments/` and `![](attachments/…)` is inserted. Relative image paths
   are resolved to blob URLs at render time (the FS-Access file is read and

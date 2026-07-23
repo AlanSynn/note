@@ -26,15 +26,22 @@ export default function PromptDialog() {
     };
     return (
       <Modal open onOpenChange={(o) => !o && close(false)} title={confirm.title} size="sm" hideClose>
-        <p className="text-soft m-0 leading-relaxed">{confirm.body}</p>
-        <div className="mt-5 flex justify-end gap-2">
-          <Button variant="secondary" onClick={() => close(false)}>
-            Cancel
-          </Button>
-          <Button variant={confirm.danger ? "danger" : "primary"} onClick={() => close(true)}>
-            {confirm.okLabel || "OK"}
-          </Button>
-        </div>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            close(true);
+          }}
+        >
+          <p className="text-soft m-0 whitespace-pre-line leading-relaxed">{confirm.body}</p>
+          <div className="mt-5 flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => close(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant={confirm.danger ? "danger" : "primary"} autoFocus>
+              {confirm.okLabel || "OK"}
+            </Button>
+          </div>
+        </form>
       </Modal>
     );
   }
