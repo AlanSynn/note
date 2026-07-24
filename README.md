@@ -16,7 +16,7 @@
 
 `note` opens a real Obsidian vault folder straight from the browser (File System Access
 API) and edits it in place — or holds quick **Scratchpad** notes in the browser when your
-vault isn't around. One React bundle builds to a static site **and** a Chrome extension.
+vault isn't around.
 
 ## Modes
 
