@@ -1,8 +1,9 @@
 // Cross-device sync for the Scratchpad. Two no-backend transports:
 //
 //   1. GitHub Gist  — works on web + extension. Auth = a user-provided
-//      fine-grained Personal Access Token (gist scope). The token is the user's
-//      own, stored only in this browser's localStorage; never logged/committed.
+//      Personal Access Token that carries Gists access (classic `gist` scope, or
+//      fine-grained Gists account permission). The token is the user's own,
+//      stored only in this browser's localStorage; never logged/committed.
 //   2. chrome.storage.sync — extension only. Syncs through the user's Chrome
 //      account (zero config, no token); ~100KB quota, chunked to fit 8KB/item.
 //
@@ -108,8 +109,9 @@ async function gistPush(token, gistId, payload) {
 }
 
 // Light validation: does this token authenticate against the Gist API?
-// Returns { ok, status } so the caller can show a useful message (403 ⇒ wrong
-// token type / missing gist scope; 401 ⇒ bad/expired token).
+// Returns { ok, status } so the caller can show a useful message (403 ⇒ token
+// lacks Gists access — classic missing gist scope, or fine-grained missing the
+// Gists account permission; 401 ⇒ bad/expired token).
 export async function gistTokenLooksValid(token) {
   const res = await fetch(`${GIST_API}?per_page=1`, { headers: gistHeaders(token) });
   return { ok: res.ok, status: res.status };

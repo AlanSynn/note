@@ -658,22 +658,16 @@ export function VaultProvider({ children }) {
       setSyncStatus("syncing");
       setSyncError("");
       try {
-        // Gists need a CLASSIC token (ghp_…) with the `gist` scope. Fine-grained
-        // tokens (github_pat_…) cannot access the Gists API at all — catch it
-        // before hitting the network for a clear message.
-        if (t.startsWith("github_pat_")) {
-          setSyncStatus("error");
-          const msg = "Fine-grained tokens (github_pat_…) can’t access Gists. Use a classic token (ghp_…) with the gist scope.";
-          setSyncError(msg);
-          flash(msg);
-          return false;
-        }
+        // Both token types work AS LONG AS they carry Gists access. The Gists
+        // API checks that and 403s otherwise — fine-grained AND classic alike.
+        // So don't reject by prefix; probe the API and explain a 403 as a
+        // missing Gists permission, not a wrong token type.
         const probe = await gistTokenLooksValid(t);
         if (!probe.ok) {
           setSyncStatus("error");
           const msg =
             probe.status === 403
-              ? "GitHub rejected the token (403). Use a classic token with the gist scope."
+              ? "GitHub rejected the token (403) — it needs Gists access. Fine-grained: Account permissions → Gists → Read and write; or classic: the gist scope."
               : probe.status === 401
                 ? "GitHub rejected the token (401) — invalid or expired."
                 : `GitHub rejected the token (HTTP ${probe.status}).`;
