@@ -1,5 +1,5 @@
 import { Button, SegmentedControl, IconButton } from "@alansynn/design";
-import { Save, Pencil, SplitSquareHorizontal, BookOpen, RefreshCw } from "lucide-react";
+import { Save, Pencil, SplitSquareHorizontal, BookOpen, RefreshCw, Presentation, Maximize2 } from "lucide-react";
 import { useVault } from "../vault.jsx";
 import { basenameOf } from "../lib/paths.mjs";
 
@@ -34,6 +34,7 @@ export default function Topbar() {
           { value: "edit", label: <Pencil size={15} /> },
           { value: "split", label: <SplitSquareHorizontal size={15} /> },
           { value: "read", label: <BookOpen size={15} /> },
+          { value: "slides", label: <Presentation size={15} /> },
         ]}
       />
 
@@ -46,6 +47,17 @@ export default function Topbar() {
       >
         <Save size={15} /> Save
       </Button>
+
+      <IconButton
+        variant="secondary"
+        size="sm"
+        disabled={!hasFile}
+        onClick={() => v.setPresentOpen(true)}
+        title="Present as slideshow (Alt+P)"
+        aria-label="Present as slideshow"
+      >
+        <Maximize2 size={15} />
+      </IconButton>
 
       {v.mode === "scratch" && (
         <IconButton

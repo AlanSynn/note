@@ -47,6 +47,7 @@ export function VaultProvider({ children }) {
   const [theme, setTheme] = useState(() => localStorage.getItem("theme") || "light");
   const [status, setStatus] = useState("Ready.");
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [presentOpen, setPresentOpen] = useState(false);
 
   // ---- Scratchpad sync (Gist + chrome.storage.sync) ----
   const [syncOpen, setSyncOpen] = useState(false);
@@ -754,9 +755,19 @@ export function VaultProvider({ children }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode]);
 
-  // ---- global hotkeys: Ctrl/Cmd+S save, Cmd+K palette ----
+  // ---- global hotkeys: Ctrl/Cmd+S save, Cmd+K palette, Alt+P present ----
   useEffect(() => {
     const onKey = (e) => {
+      // Alt+P toggles the fullscreen presentation overlay.
+      if (e.altKey && !e.metaKey && !e.ctrlKey && e.key.toLowerCase() === "p") {
+        if (activePath) {
+          e.preventDefault();
+          setPresentOpen((o) => !o);
+        }
+        return;
+      }
+      // While presenting, suppress the editor hotkeys (they'd fire behind the deck).
+      if (presentOpen) return;
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === "s") {
         e.preventDefault();
@@ -768,7 +779,7 @@ export function VaultProvider({ children }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [activePath, save]);
+  }, [activePath, save, presentOpen]);
 
   // Read sync settings once per render; a syncTick bump re-renders, so the dialog
   // always reflects the latest token/gistId/lastSyncedAt without 4× re-reads.
@@ -796,6 +807,8 @@ export function VaultProvider({ children }) {
     status,
     paletteOpen,
     setPaletteOpen,
+    presentOpen,
+    setPresentOpen,
     prompt,
     setPrompt,
     confirm,

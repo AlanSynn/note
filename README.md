@@ -106,6 +106,23 @@ and used solely to call `api.github.com` — revoke it any time (the app forgets
 - **Image paste** (Browser mode) writes to `attachments/` and inserts the link.
 - **Obsidian wikilinks** (`[[Note]]`, `[[Note|Alias]]`) and tables render in preview.
 
+## Present (slideshow)
+
+Turn any note into a presentation with [reveal.js](https://revealjs.com) — no
+export, no extra files.
+
+- **Slides view** (the 4th editor mode, or `⌘K` → "View: slides"): edit on the
+  left, a live slide preview on the right.
+- **Fullscreen present** (the ⤢ button, or `Alt+P`): a kiosk overlay; `Esc` exits.
+- **Slide breaks:** a line that is exactly `---` starts a new slide; `--` starts a
+  vertical sub-slide. Breaks inside a fenced code block are literal. A leading
+  Obsidian YAML front-matter block (`---` … `---`) is stripped.
+
+The slides are rendered by the **same XSS-safe Markdown engine** as the preview,
+so nothing in a note can execute inside a deck. reveal.js loads on demand (a
+separate ~31 KB chunk) only when you enter Slides / Present, so it never slows
+the editor's first paint.
+
 ## Security model
 
 - **XSS-safe preview.** The renderer escapes all HTML and sanitises links/images through a
