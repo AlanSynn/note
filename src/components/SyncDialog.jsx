@@ -80,15 +80,16 @@ export default function SyncDialog() {
                   target="_blank"
                   rel="noreferrer noopener"
                 >
-                  classic personal access token
+                  personal access token
                 </a>{" "}
-                and tick the <strong>gist</strong> scope, then paste it here. (Fine-grained tokens
-                can’t access Gists.) It is stored only in this browser.
+                with <strong>Gists</strong> access — fine-grained: <strong>Account permissions →
+                Gists → Read and write</strong>; or classic: the <strong>gist</strong> scope. Then
+                paste it here. It is stored only in this browser.
               </p>
               <TextField
                 type="password"
                 inputSize="md"
-                placeholder="ghp_…"
+                placeholder="github_pat_… / ghp_…"
                 value={token}
                 prefix={<KeyRound size={15} />}
                 onChange={(e) => setToken(e.target.value)}
@@ -133,8 +134,8 @@ export default function SyncDialog() {
 
         <p className="flex items-start gap-1 text-xs text-faint leading-relaxed">
           <ExternalLink size={12} className="mt-0.5 shrink-0" />
-          The Gist token is your own and lives only in this browser. Use a classic
-          gist-scoped token; it never leaves your device except to talk to GitHub.
+          The Gist token is your own and lives only in this browser. Use a token
+          with Gists access; it never leaves your device except to talk to GitHub.
         </p>
       </div>
     </Modal>

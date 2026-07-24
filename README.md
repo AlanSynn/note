@@ -236,25 +236,32 @@ remote store you control. Open **Sync** (the ⟳ icon, top-right, Scratchpad mod
 Two transports, both can be on at once:
 
 - **GitHub Gist** (web **and** extension). Your notes sync to a **private** Gist on your
-  GitHub account, authenticated by a **fine-grained Personal Access Token** you generate.
-  Works everywhere the app runs.
+  GitHub account, authenticated by a **Personal Access Token** you generate (classic or
+  fine-grained — both work, see below). Works everywhere the app runs.
 - **Chrome account sync** (extension only). Uses `chrome.storage.sync`, which Chrome syncs
   through your signed-in Google account automatically — **zero config, no token**. Capped at
   ~100 KB total (the app chunks the payload to fit).
 
 ### Setting up Gist sync
 
-1. On GitHub → **Settings → Developer settings → Personal access tokens → Tokens (classic) →
-   Generate new token (classic)**.
-2. Tick the **`gist`** scope (that's all that's needed). Note: **fine-grained tokens cannot
-   access the Gists API** — you must use a *classic* token (`ghp_…`).
-3. Copy the token (`ghp_…`) and paste it into the Sync dialog → **Connect**.
+Both token types work, as long as the token has **Gists** access:
+
+- **Fine-grained** (`github_pat_…`) → under **Account permissions**, set **Gists → Read and write**.
+- **Classic** (`ghp_…`) → tick the **`gist`** scope.
+
+Steps:
+
+1. On GitHub → **Settings → Developer settings → Personal access tokens** → generate the token
+   (fine-grained or classic).
+2. Grant it **Gists** access (above). Without this the token is valid but the Gists API returns
+   `403` — the most common "GitHub rejected the token" cause.
+3. Copy the token and paste it into the Sync dialog → **Connect**.
 4. The app validates the token against the GitHub API, then creates (or reuses) a private
    Gist named `note-scratchpad.json`. Its id is remembered so later syncs update the same Gist.
 
 The token is **yours**, stored **only in this browser's `localStorage`**, and used solely to
 call `https://api.github.com`. It never leaves your device except in that authenticated call.
-Use a classic gist-scoped token; revoke it any time from GitHub (the app forgets it when you
+Use a token with Gists access; revoke it any time from GitHub (the app forgets it when you
 **Disconnect** or **Clear data**).
 
 ### How syncing works
@@ -450,9 +457,9 @@ Notes:
   automatic. Treat the Scratchpad as temporary on a shared machine; use **Clear data**
   (footer) before walking away.
 - **Cross-device sync is token/account-bound, not server-backed.** Gist sync stores notes
-  in a **private** Gist under **your** GitHub account, authenticated by a **classic** PAT
-  carrying the **`gist`** scope (fine-grained tokens can't access Gists) that lives only in
-  this browser's `localStorage`; the app calls `https://api.github.com` directly with it. The
+  in a **private** Gist under **your** GitHub account, authenticated by a PAT with **Gists**
+  access (fine-grained Account-permission **Gists**, or classic **`gist`** scope) that lives
+  only in this browser's `localStorage`; the app calls `https://api.github.com` directly with it. The
   CSP keeps `script-src 'self'` strict, so an injected script still cannot exfiltrate the
   token (it is not reachable from the renderer). Chrome-account sync rides
   `chrome.storage.sync` (no token). **Clear data** wipes the stored token, sync state, and
