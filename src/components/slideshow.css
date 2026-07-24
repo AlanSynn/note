@@ -1,0 +1,69 @@
+/* Motus-native theme for reveal.js decks.
+   Maps reveal's `--r-*` theme variables onto the app's design tokens, so a
+   deck reads as part of the app and follows the light/dark toggle automatically
+   (the tokens are swapped by [data-theme]). No remote fonts — the stock reveal
+   themes @import Google Fonts, which the strict `style-src 'self'` CSP blocks. */
+
+.reveal {
+  width: 100%;
+  height: 100%;
+  background: var(--bg);
+
+  --r-background-color: var(--bg);
+  --r-main-color: var(--text);
+  --r-heading-color: var(--text);
+  --r-main-font: var(--font-sans);
+  --r-main-font-size: 38px;
+  --r-heading-font: var(--font-display);
+  --r-heading-font-weight: 700;
+  --r-heading-letter-spacing: -0.01em;
+  --r-heading-text-transform: none;
+  --r-code-font: var(--font-mono);
+  --r-link-color: var(--primary);
+  --r-link-color-hover: color-mix(in srgb, var(--primary) 60%, var(--text));
+  --r-selection-background-color: var(--primary-soft);
+  --r-selection-color: var(--text);
+  --r-block-margin: 18px;
+}
+
+/* Code + quote blocks match the prose preview. */
+.reveal pre {
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.6em 0.9em;
+}
+.reveal pre code {
+  background: none;
+  color: var(--text);
+}
+.reveal code {
+  font-family: var(--font-mono);
+  background: var(--surface-3);
+  border: 1px solid var(--border-subtle);
+  padding: 0.05em 0.35em;
+  border-radius: 6px;
+}
+.reveal blockquote {
+  border-left: 4px solid var(--primary);
+  background: var(--primary-soft);
+  color: var(--text-soft);
+  border-radius: 0 10px 10px 0;
+  padding: 0.4em 1em;
+}
+.reveal table th,
+.reveal table td {
+  border-color: var(--border);
+}
+.reveal table th {
+  background: var(--surface-2);
+}
+
+/* Tint controls + progress to the primary accent. */
+.reveal .controls,
+.reveal .progress {
+  color: var(--primary);
+}
+.reveal .progress span {
+  background: var(--primary);
+}

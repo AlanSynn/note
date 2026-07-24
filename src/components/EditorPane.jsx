@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { FileQuestion } from "lucide-react";
 import { renderMarkdownBasic } from "../lib/markdown.mjs";
+import Deck from "./Deck.jsx";
 import { useVault } from "../vault.jsx";
 
 export default function EditorPane() {
@@ -65,29 +66,30 @@ export default function EditorPane() {
   // Resolve relative/attachment image src → blob URLs (browser mode). This is
   // the latent broken-image fix: a relative `attachments/x.png` otherwise 404s
   // against the page URL, so we read the file via the FS handle and swap in a
-  // blob URL. Absolute/data/blob URLs are left untouched.
+  // blob URL. Absolute/data/blob URLs are left untouched. resolveImageSrc caches
+  // the blob URL and owns its lifetime (revoked on vault switch), so we do NOT
+  // revoke here — revoking a cached URL would break the image on the next
+  // re-render, since every keystroke rebuilds the preview HTML.
+  const { resolveImageSrc } = v;
   useEffect(() => {
     const root = previewRef.current;
     if (!root) return;
     let cancelled = false;
-    const created = [];
     const imgs = [...root.querySelectorAll("img")];
     for (const img of imgs) {
       const src = img.getAttribute("src") || "";
       if (!src) continue;
       if (/^(https?:|data:|blob:|mailto:|tel:|#)/i.test(src)) continue;
       (async () => {
-        const url = await v.resolveImageSrc(src);
+        const url = await resolveImageSrc(src);
         if (cancelled || !url) return;
         img.setAttribute("src", url);
-        created.push(url);
       })();
     }
     return () => {
       cancelled = true;
-      created.forEach((u) => URL.revokeObjectURL(u));
     };
-  }, [html, v]);
+  }, [html, resolveImageSrc]);
 
   if (!v.activePath) {
     return (
@@ -121,6 +123,20 @@ export default function EditorPane() {
 
   if (v.view === "edit") return <div className="h-full overflow-hidden">{editorEl}</div>;
   if (v.view === "read") return <div className="h-full overflow-hidden">{previewEl}</div>;
+
+  if (v.view === "slides") {
+    const slidesEl = (
+      <div className="h-full w-full overflow-hidden">
+        <Deck markdown={v.activeContent} />
+      </div>
+    );
+    return (
+      <div className="grid h-full grid-cols-1 lg:grid-cols-2">
+        <div className="min-h-0 overflow-hidden border-b border-border lg:border-b-0 lg:border-r">{editorEl}</div>
+        <div className="min-h-0 overflow-hidden">{slidesEl}</div>
+      </div>
+    );
+  }
 
   return (
     <div className="grid h-full grid-cols-1 lg:grid-cols-2">

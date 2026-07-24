@@ -11,6 +11,8 @@ import {
   Pencil,
   SplitSquareHorizontal,
   BookOpen,
+  Presentation,
+  Maximize2,
   FileText,
 } from "lucide-react";
 import { useVault } from "../vault.jsx";
@@ -37,6 +39,11 @@ export default function CommandPalette() {
       { id: "view-edit", label: "View: editor", icon: Pencil, run: () => v.setView("edit") },
       { id: "view-split", label: "View: split", icon: SplitSquareHorizontal, run: () => v.setView("split") },
       { id: "view-read", label: "View: read only", icon: BookOpen, run: () => v.setView("read") },
+      { id: "view-slides", label: "View: slides", icon: Presentation, run: () => v.setView("slides") },
+      // Present only when a note is open (matches the disabled Topbar button).
+      ...(v.activePath
+        ? [{ id: "present", label: "Present as slideshow", icon: Maximize2, run: () => v.setPresentOpen(true) }]
+        : []),
       {
         id: "theme",
         label: v.theme === "dark" ? "Switch to light" : "Switch to dark",

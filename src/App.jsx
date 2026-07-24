@@ -7,6 +7,7 @@ import VaultDialog from "./components/VaultDialog.jsx";
 import SyncDialog from "./components/SyncDialog.jsx";
 import PromptDialog from "./components/PromptDialog.jsx";
 import CommandPalette from "./components/CommandPalette.jsx";
+import PresentOverlay from "./components/PresentOverlay.jsx";
 
 function Shell() {
   const v = useVault();
@@ -33,6 +34,7 @@ export default function App() {
       <SyncDialog />
       <PromptDialog />
       <CommandPalette />
+      <PresentOverlay />
     </VaultProvider>
   );
 }
