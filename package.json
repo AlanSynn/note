@@ -16,15 +16,15 @@
   },
   "dependencies": {
     "@alansynn/design": "^0.2.3",
-    "lucide-react": "^1.25.0",
-    "react": "^19.2.8",
-    "react-dom": "^19.2.8",
-    "reveal.js": "^6.0.1"
+    "lucide-react": "^1.80.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "reveal.js": "^6.0.2"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "^4.3.3",
-    "@vitejs/plugin-react": "^6.0.4",
+    "@tailwindcss/vite": "^4.3.5",
+    "@vitejs/plugin-react": "^6.3.0",
     "tailwindcss": "^4.3.3",
-    "vite": "^8.1.5"
+    "vite": "^8.3.8"
   }
 }
